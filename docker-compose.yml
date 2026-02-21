@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  database:
+    image: postgres:15-alpine
+    container_name: ssp_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kostya}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tajnehaslo}
+      POSTGRES_DB: ${POSTGRES_DB:-ssp_portal}
+    ports:
+      - "5434:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ssp_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ssp_backend
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER:-kostya}:${POSTGRES_PASSWORD:-tajnehaslo}@database:5432/${POSTGRES_DB:-ssp_portal}
+      - PORT=${PORT:-4000}
+      - JWT_SECRET=${JWT_SECRET:-super_tajny_klucz_jwt_do_generowania_lokalnie}
+    ports:
+      - "${PORT:-4000}:4000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    depends_on:
+      - database
+    restart: unless-stopped
+    command: npm run dev
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ssp_frontend_new
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://10.0.1.22:4000/api}
+      - VITE_PORT=${VITE_PORT:-5174}
+    ports:
+      - "${VITE_PORT:-5174}:5174"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    restart: unless-stopped
+    command: npm run dev -- --host
+
+volumes:
+  ssp_db_data:
