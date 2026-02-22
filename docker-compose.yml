@@ -1,9 +1,11 @@
 version: '3.8'
 
+name: spp-portal
+
 services:
   database:
     image: postgres:15-alpine
-    container_name: ssp_db
+    container_name: spp_db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-kostya}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tajnehaslo}
@@ -12,20 +14,20 @@ services:
       - "5434:5432"
     volumes:
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
-      - ssp_db_data:/var/lib/postgresql/data
+      - spp_postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
 
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: ssp_backend
+    container_name: spp_api
     environment:
       - DATABASE_URL=postgres://${POSTGRES_USER:-kostya}:${POSTGRES_PASSWORD:-tajnehaslo}@database:5432/${POSTGRES_DB:-ssp_portal}
-      - PORT=${PORT:-4000}
+      - PORT=3000
       - JWT_SECRET=${JWT_SECRET:-super_tajny_klucz_jwt_do_generowania_lokalnie}
     ports:
-      - "${PORT:-4000}:4000"
+      - "3001:3000"
     volumes:
       - ./backend:/app
       - /app/node_modules
@@ -38,12 +40,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: ssp_frontend_new
+    container_name: spp_web
     environment:
-      - VITE_API_URL=${VITE_API_URL:-http://10.0.1.22:4000/api}
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:3001/api}
       - VITE_PORT=${VITE_PORT:-5174}
     ports:
-      - "${VITE_PORT:-5174}:5174"
+      - "8081:5174"
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -53,4 +55,4 @@ services:
     command: npm run dev -- --host
 
 volumes:
-  ssp_db_data:
+  spp_postgres_data:

@@ -1,0 +1,1294 @@
+import React, { useState, useEffect } from 'react';
+import { Printer, Settings, FileText, ChevronDown, Info, Moon, Sun, Clock, Sparkles, Loader2, MessageSquareText, Save, FolderOpen, Trash2, X, RefreshCw, ArrowLeft, AlertCircle } from 'lucide-react';
+import { GoogleGenerativeAI } from "@google/generative-ai";
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, collection, addDoc, query, onSnapshot, orderBy, doc, deleteDoc, Timestamp, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+
+// --- KONFIGURACJA FIREBASE ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- KONFIGURACJA GEMINI API ---
+const apiKey = ""; // Klucz jest podstawiany automatycznie przez środowisko
+const genAI = new GoogleGenerativeAI(apiKey);
+const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-preview-09-2025" });
+
+// --- BAZA DANYCH NORM ---
+const DATA = {
+  categories: {
+    M: {
+      label: 'Klasa M (Ruch zmotoryzowany)',
+      base: 6,
+      description: 'Dla dróg, na których decydującym kryterium jest luminancja jezdni.',
+      params: [
+        {
+          id: 'speed',
+          label: 'Zaprojektowana prędkość lub ograniczenie',
+          options: [
+            { label: 'Bardzo wysoka (v > 100 km/h)', value: 2 },
+            { label: 'Wysoka (70 < v ≤ 100 km/h)', value: 1 },
+            { label: 'Średnia (40 < v ≤ 70 km/h)', value: -1 },
+            { label: 'Niska (v ≤ 40 km/h)', value: -2 },
+          ]
+        },
+        {
+          id: 'volume',
+          label: 'Natężenie użytkowania',
+          options: [
+            { label: 'Wysokie (>65% max przepustowości)', value: 1 },
+            { label: 'Umiarkowane (35-65% max przepustowości)', value: 0 },
+            { label: 'Niskie (<35% max przepustowości)', value: -1 },
+          ]
+        },
+        {
+          id: 'traffic_mix',
+          label: 'Rodzaj ruchu',
+          options: [
+            { label: 'Mieszany z dużym udziałem niemotoryzowanych', value: 2 },
+            { label: 'Mieszany', value: 1 },
+            { label: 'Tylko zmotoryzowani', value: 0 },
+          ]
+        },
+        {
+          id: 'separation',
+          label: 'Oddzielenie jezdni',
+          options: [
+            { label: 'Nie', value: 1 },
+            { label: 'Tak', value: 0 },
+          ]
+        },
+        {
+          id: 'junctions',
+          label: 'Gęstość skrzyżowań',
+          options: [
+            { label: 'Wysoka (>3 na km)', value: 1 },
+            { label: 'Umiarkowana (≤3 na km)', value: 0 },
+          ]
+        },
+        {
+          id: 'parked',
+          label: 'Zaparkowane samochody',
+          options: [
+            { label: 'Występują', value: 1 },
+            { label: 'Nie występują', value: 0 },
+          ]
+        },
+        {
+          id: 'ambient',
+          label: 'Jasność otoczenia',
+          options: [
+            { label: 'Wysoka (sklepy, reklamy)', value: 1 },
+            { label: 'Umiarkowana', value: 0 },
+            { label: 'Niska', value: -1 },
+          ]
+        },
+        {
+          id: 'navigation',
+          label: 'Trudność nawigacji',
+          options: [
+            { label: 'Trudna', value: 2 },
+            { label: 'Skomplikowana', value: 1 },
+            { label: 'Łatwa', value: 0 },
+          ]
+        },
+      ],
+      requirements: {
+        'M1': { lav: '2.00', u0: '0.40', ui: '0.70', ti: '10', sr: '0.35' },
+        'M2': { lav: '1.50', u0: '0.40', ui: '0.70', ti: '10', sr: '0.35' },
+        'M3': { lav: '1.00', u0: '0.40', ui: '0.60', ti: '15', sr: '0.30' },
+        'M4': { lav: '0.75', u0: '0.40', ui: '0.60', ti: '15', sr: '0.30' },
+        'M5': { lav: '0.50', u0: '0.35', ui: '0.60', ti: '15', sr: '0.30' },
+        'M6': { lav: '0.30', u0: '0.35', ui: '0.60', ti: '20', sr: '0.30' },
+      }
+    },
+    C: {
+      label: 'Klasa C (Miejsca konfliktowe)',
+      base: 6,
+      description: 'Miejsca, gdzie krzyżują się strumienie ruchu.',
+      params: [
+        {
+          id: 'speed',
+          label: 'Prędkość lub ograniczenie',
+          options: [
+            { label: 'Bardzo wysoka (v > 100 km/h)', value: 3 },
+            { label: 'Wysoka (70 < v ≤ 100 km/h)', value: 2 },
+            { label: 'Średnia (40 < v ≤ 70 km/h)', value: 0 },
+            { label: 'Niska (v ≤ 40 km/h)', value: -1 },
+          ]
+        },
+        {
+          id: 'volume',
+          label: 'Natężenie użytkowania',
+          options: [
+            { label: 'Wysokie', value: 1 },
+            { label: 'Umiarkowane', value: 0 },
+            { label: 'Niskie', value: -1 },
+          ]
+        },
+        {
+          id: 'traffic_mix',
+          label: 'Rodzaj ruchu',
+          options: [
+            { label: 'Mieszany z dużym udziałem niemotoryzowanych', value: 2 },
+            { label: 'Mieszany', value: 1 },
+            { label: 'Tylko zmotoryzowani', value: 0 },
+          ]
+        },
+        {
+          id: 'parked',
+          label: 'Zaparkowane samochody',
+          options: [
+            { label: 'Występują', value: 1 },
+            { label: 'Nie występują', value: 0 },
+          ]
+        },
+        {
+          id: 'ambient',
+          label: 'Jasność otoczenia',
+          options: [
+            { label: 'Wysoka', value: 1 },
+            { label: 'Umiarkowana', value: 0 },
+            { label: 'Niska', value: -1 },
+          ]
+        },
+        {
+          id: 'navigation',
+          label: 'Trudność nawigacji',
+          options: [
+            { label: 'Trudna', value: 2 },
+            { label: 'Skomplikowana', value: 1 },
+            { label: 'Łatwa', value: 0 },
+          ]
+        },
+      ],
+      requirements: {
+        'C0': { e_avg: '50', u0: '0.40', fti: '15' },
+        'C1': { e_avg: '30', u0: '0.40', fti: '15' },
+        'C2': { e_avg: '20', u0: '0.40', fti: '15' },
+        'C3': { e_avg: '15', u0: '0.40', fti: '20' },
+        'C4': { e_avg: '10', u0: '0.40', fti: '20' },
+        'C5': { e_avg: '7.5', u0: '0.40', fti: '20' },
+      }
+    },
+    P: {
+      label: 'Klasa P (Piesi i rowerzyści)',
+      base: 6,
+      description: 'Dla ciągów pieszych i stref wolnego ruchu.',
+      params: [
+        {
+          id: 'travel_speed',
+          label: 'Prędkość podróżowania',
+          options: [
+            { label: 'Niska (v ≤ 40 km/h)', value: 1 },
+            { label: 'Bardzo niska (prędkość chodu)', value: 0 },
+          ]
+        },
+        {
+          id: 'usage',
+          label: 'Natężenie użytkowania',
+          options: [
+            { label: 'Duża zajętość', value: 1 },
+            { label: 'Normalna', value: 0 },
+            { label: 'Niska zajętość', value: -1 },
+          ]
+        },
+        {
+          id: 'traffic_type',
+          label: 'Rodzaj ruchu',
+          options: [
+            { label: 'Piesi, rowerzyści i ruch pojazdów mechanicznych', value: 2 },
+            { label: 'Piesi i ruch pojazdów mechanicznych', value: 1 },
+            { label: 'Tylko piesi i rowerzyści', value: 1 },
+            { label: 'Tylko piesi', value: 0 },
+            { label: 'Tylko rowerzyści', value: 0 },
+          ]
+        },
+        {
+          id: 'parked',
+          label: 'Zaparkowane samochody',
+          options: [
+            { label: 'Występują', value: 1 },
+            { label: 'Nie występują', value: 0 },
+          ]
+        },
+        {
+          id: 'ambient',
+          label: 'Jasność otoczenia',
+          options: [
+            { label: 'Wysoka', value: 1 },
+            { label: 'Umiarkowana', value: 0 },
+            { label: 'Niska', value: 0 },
+          ]
+        },
+        {
+          id: 'face_rec',
+          label: 'Rozpoznawanie twarzy',
+          options: [
+            { label: 'Nie potrzebna', value: 0 },
+            { label: 'Potrzebne', value: 'req' },
+          ]
+        }
+      ],
+      requirements: {
+        'P1': { eh_avg: '15.0', eh_min: '3.0', ev_min: '5.0', esc_min: '5.0' },
+        'P2': { eh_avg: '10.0', eh_min: '2.0', ev_min: '3.0', esc_min: '2.0' },
+        'P3': { eh_avg: '7.5', eh_min: '1.5', ev_min: '2.5', esc_min: '1.5' },
+        'P4': { eh_avg: '5.0', eh_min: '1.0', ev_min: '1.5', esc_min: '1.0' },
+        'P5': { eh_avg: '3.0', eh_min: '0.6', ev_min: '1.0', esc_min: '0.6' },
+        'P6': { eh_avg: '2.0', eh_min: '0.4', ev_min: '0.5', esc_min: '0.2' },
+        'P7': { eh_avg: '-', eh_min: '-', ev_min: '-', esc_min: '-' },
+      }
+    }
+  }
+};
+
+// --- LOGIKA OBLICZENIOWA ---
+const calculateClass = (category, selections, categoryData) => {
+  let sumVWS = 0;
+  let facialRecRequired = false;
+
+  categoryData.params.forEach(p => {
+    const selected = selections[p.id] || p.options[0];
+    if (selected.value === 'req') {
+      facialRecRequired = true;
+    } else {
+      sumVWS += selected.value;
+    }
+  });
+
+  const base = categoryData.base;
+  let resultIndex = base - sumVWS;
+
+  const clamp = (val) => {
+    if (category === 'M') return Math.min(Math.max(val, 1), 6);
+    if (category === 'C') return Math.min(Math.max(val, 0), 5);
+    if (category === 'P') return Math.min(Math.max(val, 1), 7);
+    return val;
+  }
+
+  const mainIndex = clamp(resultIndex);
+  const nightIndex = clamp(resultIndex + 1);
+
+  const className = `${category}${mainIndex}`;
+  const nightClassName = `${category}${nightIndex}`;
+
+  return { sumVWS, className, nightClassName, facialRecRequired };
+};
+
+// --- KOMPONENTY MODALNE ---
+const SaveModal = ({ isOpen, onClose, onSave, projectName, setProjectName, currentProject, onOverwrite }) => {
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 print:hidden">
+      <div className="bg-white p-6 rounded-lg shadow-xl w-96 text-black">
+        <h3 className="text-lg font-bold mb-4">
+          {currentProject ? 'Zapisz Projekt' : 'Nowy Projekt'}
+        </h3>
+        <input
+          type="text"
+          value={projectName}
+          onChange={(e) => setProjectName(e.target.value)}
+          placeholder="Nazwa projektu..."
+          className="w-full border p-2 rounded mb-4"
+        />
+        <div className="flex flex-col gap-2">
+          {currentProject && (
+            <button 
+              onClick={onOverwrite} 
+              className="w-full px-4 py-2 bg-amber-500 text-white rounded hover:bg-amber-600 flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" /> Nadpisz obecny
+            </button>
+          )}
+          <div className="flex justify-end gap-2 mt-2">
+            <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Anuluj</button>
+            <button onClick={onSave} className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+              {currentProject ? 'Zapisz jako nowy' : 'Zapisz'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const LoadModal = ({ isOpen, onClose, projects, onLoad, onDelete, currentProjectId }) => {
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 print:hidden">
+      <div className="bg-white p-6 rounded-lg shadow-xl w-[600px] max-h-[80vh] flex flex-col text-black">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="text-lg font-bold">Wczytaj Projekt</h3>
+          <button onClick={onClose}><X className="w-5 h-5 text-gray-500" /></button>
+        </div>
+        <div className="flex-grow overflow-y-auto space-y-2 pr-2">
+          {projects.length === 0 ? (
+            <p className="text-gray-500 text-center py-4">Brak zapisanych projektów.</p>
+          ) : (
+            projects.map(proj => (
+              <div 
+                key={proj.id} 
+                className={`border p-3 rounded flex justify-between items-center hover:bg-gray-50 transition ${currentProjectId === proj.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200'}`}
+              >
+                <div>
+                  <p className="font-bold flex items-center gap-2">
+                    {proj.name}
+                    {currentProjectId === proj.id && <span className="text-[10px] bg-blue-100 text-blue-700 px-1 rounded">AKTYWNY</span>}
+                  </p>
+                  <p className="text-xs text-gray-400">
+                    {proj.createdAt?.toDate ? proj.createdAt.toDate().toLocaleString() : 'Data nieznana'} | Kat: {proj.data.category}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button 
+                    onClick={() => onLoad(proj)}
+                    className="p-2 text-blue-600 hover:bg-blue-100 rounded"
+                    title="Wczytaj"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                  </button>
+                  <button 
+                    onClick={() => onDelete(proj.id)}
+                    className="p-2 text-red-600 hover:bg-red-100 rounded"
+                    title="Usuń"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- NOWY KOMPONENT: MODAL PODGLĄDU WYDRUKU ---
+const PrintPreviewModal = ({ isOpen, onClose, children }) => {
+  if (!isOpen) return null;
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-gray-100 flex flex-col">
+      {/* Pasek narzędzi - ukryty podczas drukowania */}
+      <div className="bg-slate-800 text-white p-4 flex justify-between items-center print:hidden shadow-md shrink-0">
+        <div className="flex items-center gap-4">
+          <button 
+            onClick={onClose}
+            className="flex items-center gap-2 hover:text-gray-300 transition-colors"
+          >
+            <ArrowLeft className="w-5 h-5" />
+            Powrót do edycji
+          </button>
+          <span className="text-gray-400">|</span>
+          <span className="font-semibold">Podgląd wydruku (A4)</span>
+        </div>
+        <div className="flex items-center gap-4">
+           <div className="text-sm text-yellow-300 flex items-center bg-yellow-900/30 px-3 py-1 rounded">
+             <AlertCircle className="w-4 h-4 mr-2" />
+             Podgląd może różnić się od finalnego wydruku PDF
+           </div>
+           <button 
+            onClick={handlePrint}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors shadow-sm"
+          >
+            <Printer className="w-5 h-5" />
+            Drukuj / Zapisz PDF
+          </button>
+        </div>
+      </div>
+      
+      {/* Obszar treści - wyśrodkowany z szarym tłem */}
+      <div className="flex-grow overflow-auto p-8 flex justify-center items-start print:p-0 print:overflow-visible">
+        <div className="shadow-2xl print:shadow-none print:w-full">
+            {children}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- KOMPONENTY UI ---
+
+const Header = ({ category, setCategory, categories, isDarkMode, toggleDarkMode, onOpenLoad }) => (
+  <div className={`print:hidden ${isDarkMode ? 'bg-slate-950 border-b border-slate-800' : 'bg-slate-900'} text-white p-4 shadow-md transition-colors duration-300`}>
+    <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+      <div className="flex items-center gap-2">
+        <Printer className="w-6 h-6 text-blue-400" />
+        <h1 className="text-xl font-bold tracking-wide">Kalkulator Oświetlenia Drogowego</h1>
+      </div>
+      <div className="flex items-center gap-4">
+        <button 
+          onClick={onOpenLoad}
+          className="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-sm transition border border-slate-600"
+        >
+          <FolderOpen className="w-4 h-4" />
+          <span className="hidden sm:inline">Projekty</span>
+        </button>
+
+        <div className={`flex gap-2 p-1 rounded-lg ${isDarkMode ? 'bg-slate-800' : 'bg-slate-800'}`}>
+          {Object.keys(categories).map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setCategory(cat)}
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+                category === cat
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-700'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+        <button 
+          type="button"
+          onClick={toggleDarkMode}
+          className={`p-2 rounded-full transition-colors ${isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-yellow-400' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'}`}
+          title={isDarkMode ? "Włącz tryb jasny" : "Włącz tryb ciemny"}
+        >
+          {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+const MagicConfigurator = ({ category, categoryData, onApply, isDarkMode }) => {
+  const [prompt, setPrompt] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleMagicFill = async () => {
+    if (!prompt.trim()) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const promptText = `
+        Jesteś inżynierem oświetlenia. Na podstawie opisu drogi użytkownika, wybierz najlepsze opcje dla kategorii '${category}'.
+        Opis użytkownika: "${prompt}"
+
+        Oto dostępne parametry i ich opcje (w formacie JSON):
+        ${JSON.stringify(categoryData.params.map(p => ({
+          id: p.id,
+          options: p.options.map(o => ({ value: o.value, label: o.label }))
+        })))}
+
+        Zwróć TYLKO obiekt JSON, w którym kluczem jest 'id' parametru, a wartością 'value' (number lub string) wybranej opcji.
+        Przykład: {"speed": 2, "volume": 0}
+        Nie dodawaj żadnego markdownu ani komentarza. Czysty JSON.
+      `;
+
+      const result = await model.generateContent(promptText);
+      const response = await result.response;
+      let text = response.text().trim();
+      
+      if (text.startsWith('```')) {
+        text = text.replace(/^```json?/, '').replace(/```$/, '');
+      }
+
+      const parsedSelection = JSON.parse(text);
+      
+      const fullSelection = {};
+      Object.keys(parsedSelection).forEach(key => {
+        const param = categoryData.params.find(p => p.id === key);
+        if (param) {
+          const option = param.options.find(o => o.value == parsedSelection[key]);
+          if (option) {
+            fullSelection[key] = option;
+          }
+        }
+      });
+      
+      onApply(fullSelection);
+      setPrompt(''); 
+    } catch (err) {
+      console.error(err);
+      setError('Nie udało się przetworzyć zapytania. Spróbuj ponownie.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className={`p-4 rounded-lg mb-6 border border-purple-200 bg-gradient-to-r ${isDarkMode ? 'from-purple-900/30 to-blue-900/30 border-purple-800' : 'from-purple-50 to-blue-50'}`}>
+        <h3 className={`text-sm font-bold flex items-center gap-2 mb-2 ${isDarkMode ? 'text-purple-300' : 'text-purple-700'}`}>
+            <Sparkles className="w-4 h-4" /> Magiczna Konfiguracja AI
+        </h3>
+        <p className={`text-xs mb-3 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+            Opisz drogę (np. "Szybka autostrada, duży ruch, brak skrzyżowań"), a AI dobierze parametry.
+        </p>
+        <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Opisz sytuację drogową..."
+            className={`w-full p-2 text-sm rounded border mb-2 min-h-[60px] focus:ring-2 focus:ring-purple-400 outline-none ${
+              isDarkMode ? 'bg-slate-800 border-slate-600 text-white placeholder-slate-500' : 'bg-white border-purple-200'
+            }`}
+        />
+        {error && <p className="text-red-500 text-xs mb-2">{error}</p>}
+        <button
+            type="button"
+            onClick={handleMagicFill}
+            disabled={loading || !prompt}
+            className="w-full py-2 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded text-xs font-bold hover:opacity-90 transition disabled:opacity-50 flex items-center justify-center gap-2"
+        >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+            {loading ? 'Analizuję...' : 'Wypełnij automatycznie ✨'}
+        </button>
+    </div>
+  );
+};
+
+
+const InputSection = ({ contextData, setContextData, isDarkMode }) => {
+  const inputs = [
+    { key: 'roadName', label: 'Nazwa / Typ drogi', placeholder: 'np. Jezdnia główna' },
+    { key: 'speed', label: 'Typowe prędkości', placeholder: 'np. 50 km/h' },
+    { key: 'trafficSign', label: 'Znak drogowy dot. prędkości oraz użytkownik', placeholder: 'np. B-33 (50), Samochody' }, 
+    { key: 'userMain', label: 'Główny użytkownik', placeholder: 'np. Ruch motorowy' },
+    { key: 'userOther', label: 'Inni użytkownicy', placeholder: 'np. Rowerzyści' },
+    { key: 'userExcluded', label: 'Wykluczeni użytkownicy', placeholder: 'np. Piesi' }, 
+  ];
+
+  return (
+    <div className={`p-6 rounded-lg shadow-sm border mb-6 print:hidden transition-colors duration-300 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+      <h2 className={`text-sm font-bold uppercase mb-4 flex items-center gap-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+        <FileText className="w-4 h-4" /> Dane Kontekstowe
+      </h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {inputs.map(({ key, label, placeholder }) => (
+          <div key={key}>
+            <label className={`block text-xs font-semibold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>{label}</label>
+            <input
+              type="text"
+              value={contextData[key] || ''}
+              onChange={(e) => setContextData({ ...contextData, [key]: e.target.value })}
+              className={`w-full border rounded px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-colors ${
+                  isDarkMode 
+                  ? 'bg-slate-900 border-slate-600 text-white placeholder-slate-500' 
+                  : 'bg-white border-slate-300 text-black'
+                }`}
+              placeholder={placeholder}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const ParamSelector = ({ 
+    categoryData, selections, setSelections, isDarkMode, enableDimming, setEnableDimming, 
+    onGenerateJustification, isJustificationLoading 
+}) => {
+  return (
+    <div className={`p-6 rounded-lg shadow-sm border print:hidden transition-colors duration-300 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+      <h2 className={`text-sm font-bold uppercase mb-4 flex items-center gap-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+        <Settings className="w-4 h-4" /> Parametry Doboru ({categoryData.label})
+      </h2>
+      
+      {/* Dodatkowe ustawienia (Dimming) */}
+      <div className={`mb-4 pb-4 border-b ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}>
+         <label className="flex items-center gap-2 cursor-pointer">
+            <input 
+                type="checkbox" 
+                checked={enableDimming} 
+                onChange={(e) => setEnableDimming(e.target.checked)}
+                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
+            />
+            <span className={`text-sm font-medium ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                Zastosuj redukcję nocną (harmonogram)
+            </span>
+         </label>
+         <p className={`text-xs mt-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Automatycznie obniża klasę o 1 poziom w godzinach 23:00 - 05:00.
+         </p>
+      </div>
+
+      <div className="space-y-4 mb-6">
+        {categoryData.params.map((param) => {
+          const selectedOption = selections[param.id] || param.options[0];
+          return (
+            <div key={param.id} className={`grid grid-cols-1 md:grid-cols-3 gap-2 items-center border-b pb-3 last:border-0 ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}>
+              <label className={`text-sm font-medium md:col-span-1 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>{param.label}</label>
+              <div className="md:col-span-2 relative">
+                <select
+                  value={JSON.stringify(selectedOption)} 
+                  onChange={(e) => setSelections({ ...selections, [param.id]: JSON.parse(e.target.value) })}
+                  className={`w-full appearance-none border rounded px-3 py-2 text-sm pr-8 focus:outline-none focus:ring-2 focus:ring-blue-100 transition-colors ${
+                    isDarkMode 
+                    ? 'bg-slate-900 border-slate-600 text-white hover:border-blue-500' 
+                    : 'bg-slate-50 border-slate-300 hover:border-blue-400 text-black'
+                  }`}
+                >
+                  {param.options.map((opt, idx) => (
+                    <option key={idx} value={JSON.stringify(opt)}>
+                      {opt.label} ({opt.value > 0 ? `+${opt.value}` : opt.value})
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className={`absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Przycisk Generuj Uzasadnienie */}
+      <div className={`pt-4 border-t ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}>
+         <button
+            type="button"
+            onClick={onGenerateJustification}
+            disabled={isJustificationLoading}
+            className={`w-full py-2 rounded text-sm font-bold transition flex items-center justify-center gap-2 ${
+                isDarkMode 
+                ? 'bg-purple-900/50 text-purple-200 hover:bg-purple-900 border border-purple-700' 
+                : 'bg-purple-100 text-purple-700 hover:bg-purple-200 border border-purple-200'
+            }`}
+         >
+            {isJustificationLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />}
+            {isJustificationLoading ? 'Generowanie opisu...' : 'Generuj Uzasadnienie z AI'}
+         </button>
+         <p className={`text-[10px] mt-2 text-center ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Tworzy profesjonalny opis techniczny do wstawienia w raporcie obok.
+         </p>
+      </div>
+    </div>
+  );
+};
+
+const ReportView = ({ category, categoryData, selections, contextData, enableDimming, isDarkMode, justification, calculatedData, setJustification }) => {
+  const { sumVWS, className, nightClassName, facialRecRequired } = calculatedData;
+  const reqs = categoryData.requirements[className] || {};
+
+  // ZMIANA: Dynamiczny kolor w zależności od kategorii
+  const getClassColor = (cat) => {
+      if (cat === 'P') return 'bg-emerald-600'; // Zielony dla P
+      if (cat === 'C') return 'bg-orange-500'; // Pomarańczowy dla C
+      return 'bg-[#0070c0]'; // Domyślny Niebieski (M)
+  };
+  const bgClass = getClassColor(category);
+
+  return (
+    <div id="printable-report" className="bg-white p-8 w-full max-w-[210mm] mx-auto shadow-lg print:shadow-none text-black font-sans text-sm leading-tight border border-gray-200 print:border-none my-8 print:my-0 relative">
+      
+      {/* HEADER RAPORTU Z NORMĄ */}
+      <div className="flex justify-between items-end mb-4 border-b-2 border-black pb-2">
+          <h2 className="text-xl font-bold uppercase text-gray-800">Raport doboru klasy oświetlenia</h2>
+          <div className="text-right">
+              <span className="text-xs font-bold text-gray-500 block uppercase tracking-wider">Norma Odniesienia</span>
+              <span className="text-sm font-bold">PN-EN 13201-1:2016</span>
+          </div>
+      </div>
+
+      {/* SEKCJA 1: SYTUACJA DROGOWA */}
+      <h3 className="uppercase font-bold text-gray-700 mb-2 border-b border-gray-300 pb-1">Sytuacja Drogowa</h3>
+      
+      <table className="w-full mb-6 border-collapse">
+        <tbody>
+          <tr className="border-b border-black">
+            <td className="py-1 font-bold w-1/3">Typ drogi</td>
+            <td className="py-1 font-bold text-lg">{contextData.roadName || '-'}</td>
+          </tr>
+          <tr className="border-b border-black">
+            <td className="py-1">Typowe prędkości głównych użytkowników</td>
+            <td className="py-1">{contextData.speed || '-'}</td>
+          </tr>
+          <tr className="border-b border-black">
+            <td className="py-1">Znak drogowy dotyczący prędkości oraz użytkownik</td>
+            <td className="py-1">{contextData.trafficSign || '-'}</td>
+          </tr>
+          <tr className="border-b border-black">
+            <td className="py-1">Główny użytkownik</td>
+            <td className="py-1">{contextData.userMain || '-'}</td>
+          </tr>
+          <tr className="border-b border-black">
+            <td className="py-1">Inni dopuszczeni użytkownicy</td>
+            <td className="py-1">{contextData.userOther || '-'}</td>
+          </tr>
+          <tr className="border-b border-black">
+            <td className="py-1">Wykluczeni użytkownicy</td>
+            <td className="py-1">{contextData.userExcluded || '-'}</td>
+          </tr>
+          <tr>
+            <td className="py-1">Sytuacja oświetleniowa</td>
+            <td className="py-1 font-bold">{category}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* SEKCJA 2: WYBÓR KLASY */}
+      <h3 className="uppercase font-bold text-gray-700 mb-2 border-b border-gray-300 pb-1">Wybór Klasy Oświetleniowej {category}</h3>
+      
+      <table className="w-full mb-4 border-t-2 border-black">
+        <thead>
+          <tr className="border-b-2 border-black">
+            <th className="text-left py-1 w-1/3">Parametr</th>
+            <th className="text-left py-1">Opcja</th>
+            <th className="text-right py-1 w-24">Wartość VW</th>
+          </tr>
+        </thead>
+        <tbody>
+          {categoryData.params.map((p) => {
+             const selected = selections[p.id] || p.options[0];
+             return (
+               <tr key={p.id} className="border-b border-gray-300 last:border-black">
+                 <td className="py-1 pr-2">{p.label}</td>
+                 <td className="py-1 pr-2 italic">{selected.label}</td>
+                 <td className="py-1 text-right font-mono">
+                   {selected.value === 'req' ? 'Wym.' : selected.value}
+                 </td>
+               </tr>
+             );
+          })}
+        </tbody>
+      </table>
+
+      {/* WYNIK OBLICZEŃ */}
+      <div className="flex justify-end mb-8">
+        <div className="w-1/2 border-2 border-black">
+            <div className="flex justify-between items-center border-b border-black px-2 py-1">
+                <span className="font-bold text-xs">Suma VWS</span>
+                <span className="font-bold">{sumVWS}</span>
+            </div>
+            <div className="flex">
+                <div className="w-1/2 p-2 flex flex-col justify-center items-center border-r border-black bg-white">
+                    <span className="text-xs text-gray-500">Formuła</span>
+                    <span className="font-bold">{categoryData.base} - VWS</span>
+                </div>
+                {/* ZMIANA: Zastosowanie dynamicznego koloru bgClass */}
+                <div className={`w-1/2 p-2 text-white flex justify-center items-center print:!text-white ${bgClass}`} style={{ color: 'white' }}>
+                    <span className="text-3xl font-bold tracking-widest">{className}</span>
+                </div>
+            </div>
+            <div className="border-t border-black px-2 py-1 bg-gray-50 text-xs text-center italic">
+                {categoryData.description}
+            </div>
+        </div>
+      </div>
+
+      {/* GRID: WYMAGANIA + HARMONOGRAM */}
+      <div className="flex flex-col md:flex-row gap-6 mb-6">
+          
+          {/* LEWA: TABELA WYMAGAŃ */}
+          <div className="flex-grow">
+            <h3 className="uppercase font-bold text-gray-700 mb-2 border-b border-gray-300 pb-1">Wymagania dla klasy {className}</h3>
+            
+            {category === 'M' && (
+                <table className="w-full border-2 border-black text-center">
+                <thead>
+                    <tr className="bg-gray-100 border-b border-black">
+                    <th colSpan={3} className="py-1 border-r border-black text-xs">Parametry (suche)</th>
+                    <th className="py-1 border-r border-black text-xs">Olśnienie</th>
+                    <th className="py-1 text-xs">Otoczenie</th>
+                    </tr>
+                    <tr className="border-b-2 border-black text-xs">
+                    <th className="py-1 border-r border-gray-400">L<sub>avg</sub></th>
+                    <th className="py-1 border-r border-gray-400">U<sub>0</sub></th>
+                    <th className="py-1 border-r border-black">U<sub>l</sub></th>
+                    <th className="py-1 border-r border-black">f<sub>TI</sub></th>
+                    <th className="py-1">R<sub>EI</sub></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr className="font-bold text-lg">
+                        <td className="py-3 border-r border-gray-400">{reqs.lav}</td>
+                        <td className="py-3 border-r border-gray-400">{reqs.u0}</td>
+                        <td className="py-3 border-r border-black">{reqs.ui}</td>
+                        <td className="py-3 border-r border-black">{reqs.ti}</td>
+                        <td className="py-3">{reqs.sr}</td>
+                    </tr>
+                </tbody>
+                </table>
+            )}
+
+            {category === 'C' && (
+                <table className="w-full border-2 border-black text-center">
+                <thead>
+                    <tr className="bg-gray-100 border-b border-black">
+                    <th colSpan={2} className="py-1 border-r border-black">Natężenie</th>
+                    <th className="py-1">Olśnienie</th>
+                    </tr>
+                    <tr className="border-b-2 border-black text-sm">
+                    <th className="py-1 border-r border-gray-400">Ē [lx]</th>
+                    <th className="py-1 border-r border-black">U<sub>0</sub></th>
+                    <th className="py-1">f<sub>TI</sub> %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr className="font-bold text-lg">
+                        <td className="py-3 border-r border-gray-400">{reqs.e_avg}</td>
+                        <td className="py-3 border-r border-black">{reqs.u0}</td>
+                        <td className="py-3">{reqs.fti}</td>
+                    </tr>
+                </tbody>
+                </table>
+            )}
+
+            {category === 'P' && (
+                <table className="w-full border-2 border-black text-center">
+                <thead>
+                    <tr className="bg-gray-100 border-b border-black">
+                    <th colSpan={2} className="py-1 border-r border-black">Poziome</th>
+                    <th colSpan={2} className="py-1">Dodatkowo</th>
+                    </tr>
+                    <tr className="border-b-2 border-black text-xs">
+                    <th className="py-1 border-r border-gray-400">Ē<sub>sr</sub></th>
+                    <th className="py-1 border-r border-black">E<sub>min</sub></th>
+                    <th className="py-1 border-r border-gray-400">E<sub>v,min</sub></th>
+                    <th className="py-1">E<sub>sc,min</sub></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr className="font-bold text-lg">
+                        <td className="py-3 border-r border-gray-400">{reqs.eh_avg}</td>
+                        <td className="py-3 border-r border-black">{reqs.eh_min}</td>
+                        <td className={`py-3 border-r border-gray-400 ${facialRecRequired ? 'bg-yellow-100' : 'text-gray-300'}`}>
+                            {reqs.ev_min}
+                        </td>
+                        <td className={`py-3 ${facialRecRequired ? 'bg-yellow-100' : 'text-gray-300'}`}>
+                            {reqs.esc_min}
+                        </td>
+                    </tr>
+                </tbody>
+                </table>
+            )}
+          </div>
+
+          {/* PRAWA: HARMONOGRAM */}
+          <div className="w-full md:w-56 flex-shrink-0">
+             <h3 className="uppercase font-bold text-gray-700 mb-2 border-b border-gray-300 pb-1 text-xs leading-tight">
+                Dobór klasy oświetleniowej zgodnie z sytuacją drogową zależną od pory dnia
+             </h3>
+             <div className="flex gap-2">
+                 {/* Ikona Zegara */}
+                 <div className="w-16 flex items-center justify-center text-gray-400">
+                    <Clock className="w-12 h-12 stroke-1" />
+                 </div>
+                 {/* Tabela Czasowa */}
+                 <div className="flex-grow border-l-2 border-black pl-2">
+                    {[
+                        { time: '06:00 - 21:00', cls: className },
+                        { time: '21:00 - 23:00', cls: className },
+                        { time: '23:00 - 05:00', cls: enableDimming ? nightClassName : className, dim: enableDimming },
+                        { time: '05:00 - 06:00', cls: className },
+                    ].map((slot, idx) => (
+                        <div key={idx} className="flex justify-between items-center py-1 border-b border-gray-100 last:border-0">
+                            <span className="text-sm font-mono text-gray-600">{slot.time}</span>
+                            <span className={`font-bold pl-3 ${slot.dim ? 'text-gray-500' : 'text-black'}`}>
+                                {slot.cls}
+                            </span>
+                        </div>
+                    ))}
+                 </div>
+             </div>
+             {enableDimming && (
+                 <p className="text-[10px] text-gray-500 mt-2 text-right italic">
+                     *Zastosowano redukcję klasy w godzinach nocnych.
+                 </p>
+             )}
+          </div>
+      </div>
+      
+      {/* SEKCJA 3: UZASADNIENIE (WYŚWIETLANIE WARUNKOWE) */}
+      {justification && (
+        <div className="mt-6 border-t-2 border-black pt-4 break-inside-avoid group relative">
+            <div className="flex justify-between items-center mb-2">
+                <h3 className="uppercase font-bold text-gray-700">Uzasadnienie Techniczne</h3>
+                <button 
+                    onClick={() => setJustification('')}
+                    className="print:hidden text-gray-400 hover:text-red-500 p-1 rounded transition-colors"
+                    title="Ukryj/Usuń uzasadnienie"
+                >
+                    <X className="w-4 h-4" />
+                </button>
+            </div>
+            <div className="text-sm text-gray-800 italic border-l-2 border-gray-300 pl-3 py-1 bg-gray-50/50">
+                <p>"{justification}"</p>
+            </div>
+        </div>
+      )}
+
+      {/* FOOTER - ZALECENIA MASTERPLANU */}
+      <div className="mt-4 border-t-4 border-black pt-4">
+         <h3 className="uppercase font-bold text-gray-700 mb-2">Zalecenia Projektowe</h3>
+         <div className="border border-gray-400 p-2 text-xs grid grid-cols-2 gap-4">
+            <div>
+                <p className="font-bold">Barwa światła:</p>
+                <p>3000K (lub wg specyfikacji lokalnej)</p>
+            </div>
+            <div>
+                <p className="font-bold">Wskaźnik oddawania barw (Ra):</p>
+                <p>≥ 70 (dla M), ≥ 80 (często dla P)</p>
+            </div>
+             <div>
+                <p className="font-bold">Oprawa:</p>
+                <p>Rozsył uliczny</p>
+            </div>
+             <div>
+                <p className="font-bold">Redukcja mocy:</p>
+                <p>{enableDimming ? 'Tak, zgodnie z harmonogramem' : 'Brak wymagań'}</p>
+            </div>
+         </div>
+      </div>
+
+    </div>
+  );
+};
+
+export default function App() {
+  const [category, setCategory] = useState('M');
+  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [enableDimming, setEnableDimming] = useState(false);
+  const [contextData, setContextData] = useState({
+    roadName: 'Ulica Główna',
+    speed: '50 km/h',
+    trafficSign: 'B-33 (50), Samochody', // Domyślna wartość
+    userMain: 'Ruch motorowy',
+    userOther: 'Piesi, rowerzyści',
+    userExcluded: 'Brak',
+  });
+  
+  const [selectionsM, setSelectionsM] = useState({});
+  const [selectionsC, setSelectionsC] = useState({});
+  const [selectionsP, setSelectionsP] = useState({});
+
+  const currentSelections = category === 'M' ? selectionsM : category === 'C' ? selectionsC : selectionsP;
+  const setCurrentSelections = category === 'M' ? setSelectionsM : category === 'C' ? setSelectionsC : setSelectionsP;
+
+  const [justification, setJustification] = useState('');
+  const [isJustificationLoading, setIsJustificationLoading] = useState(false);
+
+  // --- DATABASE STATE ---
+  const [user, setUser] = useState(null);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
+  const [currentProject, setCurrentProject] = useState(null); // { id, name }
+  const [projectName, setProjectName] = useState('');
+  const [projects, setProjects] = useState([]);
+
+  // --- PRINT PREVIEW STATE ---
+  const [isPrintPreviewOpen, setPrintPreviewOpen] = useState(false);
+
+  // --- AUTH & DATA INIT ---
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  // --- FETCH PROJECTS ---
+  useEffect(() => {
+    if (!user) return;
+    const q = query(
+        collection(db, 'artifacts', appId, 'users', user.uid, 'projects'),
+        orderBy('createdAt', 'desc')
+    );
+    const unsubscribe = onSnapshot(q, 
+        (snapshot) => {
+            const projs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setProjects(projs);
+        },
+        (error) => console.error("Error fetching projects:", error)
+    );
+    return () => unsubscribe();
+  }, [user]);
+
+  // --- DATABASE HANDLERS ---
+  const handleSaveNew = async () => {
+    if (!user || !projectName.trim()) return;
+    try {
+        const docRef = await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'projects'), {
+            name: projectName,
+            createdAt: Timestamp.now(),
+            data: {
+                category,
+                contextData,
+                enableDimming,
+                justification,
+                selectionsM,
+                selectionsC,
+                selectionsP
+            }
+        });
+        setCurrentProject({ id: docRef.id, name: projectName });
+        setIsSaveModalOpen(false);
+        setProjectName('');
+    } catch (e) {
+        console.error("Save error:", e);
+    }
+  };
+
+  const handleOverwrite = async () => {
+      if (!user || !currentProject) return;
+      try {
+          await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'projects', currentProject.id), {
+              name: projectName || currentProject.name, // Update name if changed
+              createdAt: Timestamp.now(), // Update timestamp on overwrite
+              data: {
+                  category,
+                  contextData,
+                  enableDimming,
+                  justification,
+                  selectionsM,
+                  selectionsC,
+                  selectionsP
+              }
+          });
+          setIsSaveModalOpen(false);
+          setProjectName('');
+      } catch (e) {
+          console.error("Overwrite error:", e);
+      }
+  };
+
+  const handleLoadProject = (proj) => {
+    const d = proj.data;
+    setCategory(d.category || 'M');
+    setContextData(d.contextData || {});
+    setEnableDimming(d.enableDimming || false);
+    setJustification(d.justification || '');
+    setSelectionsM(d.selectionsM || {});
+    setSelectionsC(d.selectionsC || {});
+    setSelectionsP(d.selectionsP || {});
+    
+    // Set current project context for overwrite
+    setCurrentProject({ id: proj.id, name: proj.name });
+    setProjectName(proj.name); // Pre-fill name in save modal
+    setIsLoadModalOpen(false);
+  };
+
+  const handleDeleteProject = async (id) => {
+    if (!user || !confirm("Czy na pewno chcesz usunąć ten projekt?")) return;
+    try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'projects', id));
+        if (currentProject && currentProject.id === id) {
+            setCurrentProject(null);
+            setProjectName('');
+        }
+    } catch (e) {
+        console.error("Delete error:", e);
+    }
+  };
+
+  const handleAiApply = (newSelections) => {
+    setCurrentSelections(prev => ({ ...prev, ...newSelections }));
+  };
+
+  const toggleDarkMode = () => setIsDarkMode(!isDarkMode);
+
+  const handleGenerateJustification = async () => {
+    setIsJustificationLoading(true);
+    try {
+        const categoryData = DATA.categories[category];
+        const calculated = calculateClass(category, currentSelections, categoryData);
+        
+        const paramsDesc = Object.entries(currentSelections).map(([key, val]) => `${key}: ${val.label}`).join(', ');
+        const promptText = `
+            Jesteś ekspertem oświetlenia drogowego. 
+            Napisz krótkie, profesjonalne uzasadnienie techniczne (max 3 zdania) dla doboru klasy oświetleniowej ${calculated.className} dla normy PN-EN 13201.
+            
+            Dane wejściowe:
+            - Typ drogi: ${contextData.roadName}
+            - Kategoria: ${category}
+            - Wybrane parametry: ${paramsDesc}
+
+            Tekst ma być w języku polskim, w tonie inżynierskim, do wklejenia do dokumentacji projektowej.
+        `;
+
+        const result = await model.generateContent(promptText);
+        const response = await result.response;
+        setJustification(response.text());
+    } catch (e) {
+        console.error(e);
+        setJustification(""); 
+    } finally {
+        setIsJustificationLoading(false);
+    }
+  };
+
+  const calculatedData = calculateClass(category, currentSelections, DATA.categories[category]);
+
+  // Renderowany raport (używany zarówno w podglądzie bocznym jak i w modalu wydruku)
+  const renderReport = () => (
+    <ReportView 
+        category={category}
+        categoryData={DATA.categories[category]}
+        selections={currentSelections}
+        contextData={contextData}
+        enableDimming={enableDimming}
+        isDarkMode={isDarkMode}
+        justification={justification}
+        calculatedData={calculatedData}
+        setJustification={setJustification}
+    />
+  );
+
+  return (
+    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-300 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-100'}`}>
+      <style>{`
+        @media print {
+            /* Ukryj wszystko domyślnie */
+            body {
+                visibility: hidden;
+            }
+            
+            /* Ukryj wszystkie dzieci body, aby upewnić się, że tła i inne elementy nie przeszkadzają */
+            body * {
+                visibility: hidden;
+            }
+
+            /* Pokaż tylko raport i jego zawartość */
+            #printable-report, #printable-report * {
+                visibility: visible;
+            }
+
+            /* Pozycjonowanie raportu na górze strony */
+            #printable-report {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background-color: white !important;
+                color: black !important;
+                box-shadow: none !important;
+                border: none !important;
+                z-index: 9999;
+            }
+
+            /* Reset ustawień strony */
+            @page {
+                size: A4 portrait;
+                margin: 15mm;
+            }
+
+            /* Usunięcie domyślnych nagłówków/stopek przeglądarki jeśli to możliwe (zależy od przeglądarki) */
+            html, body {
+                height: 100vh; /* Zapobiega ucinaniu */
+                overflow: visible !important;
+            }
+        }
+      `}</style>
+
+      {/* MODALE */}
+      <SaveModal 
+        isOpen={isSaveModalOpen} 
+        onClose={() => setIsSaveModalOpen(false)} 
+        onSave={handleSaveNew} 
+        projectName={projectName} 
+        setProjectName={setProjectName}
+        currentProject={currentProject}
+        onOverwrite={handleOverwrite}
+      />
+      <LoadModal 
+        isOpen={isLoadModalOpen} 
+        onClose={() => setIsLoadModalOpen(false)} 
+        projects={projects} 
+        onLoad={handleLoadProject} 
+        onDelete={handleDeleteProject}
+        currentProjectId={currentProject?.id}
+      />
+
+      <PrintPreviewModal 
+        isOpen={isPrintPreviewOpen} 
+        onClose={() => setPrintPreviewOpen(false)}
+      >
+        {renderReport()}
+      </PrintPreviewModal>
+
+      <Header 
+        category={category} 
+        setCategory={setCategory} 
+        categories={DATA.categories} 
+        isDarkMode={isDarkMode}
+        toggleDarkMode={toggleDarkMode}
+        onOpenLoad={() => setIsLoadModalOpen(true)}
+      />
+
+      <main className="flex-grow flex flex-col lg:flex-row gap-6 p-6 max-w-[1600px] mx-auto w-full">
+        {/* PANEL LEWY: EDYCJA */}
+        <div className="w-full lg:w-1/3 flex flex-col gap-6 print:hidden">
+            <div className={`border-l-4 p-4 text-sm transition-colors flex justify-between items-start ${isDarkMode ? 'bg-blue-900/30 border-blue-400 text-blue-200' : 'bg-blue-50 border-blue-500 text-blue-800'}`}>
+                <div>
+                    <p className="font-bold">Instrukcja:</p>
+                    Wybierz parametry ręcznie lub użyj <strong>Magicznej Konfiguracji ✨</strong>.
+                </div>
+                <button 
+                    onClick={() => {
+                        // Pre-fill name if currentProject exists
+                        if (currentProject) setProjectName(currentProject.name);
+                        setIsSaveModalOpen(true);
+                    }}
+                    className="ml-2 p-2 bg-white/20 hover:bg-white/40 rounded text-current"
+                    title="Zapisz Projekt"
+                >
+                    <Save className="w-4 h-4" />
+                </button>
+            </div>
+            
+            <MagicConfigurator 
+                category={category}
+                categoryData={DATA.categories[category]}
+                onApply={handleAiApply}
+                isDarkMode={isDarkMode}
+            />
+
+            <InputSection contextData={contextData} setContextData={setContextData} isDarkMode={isDarkMode} />
+            
+            <ParamSelector 
+              categoryData={DATA.categories[category]} 
+              selections={currentSelections} 
+              setSelections={setCurrentSelections} 
+              isDarkMode={isDarkMode}
+              enableDimming={enableDimming}
+              setEnableDimming={setEnableDimming}
+              onGenerateJustification={handleGenerateJustification}
+              isJustificationLoading={isJustificationLoading}
+            />
+            
+            <button 
+                type="button"
+                onClick={() => setPrintPreviewOpen(true)}
+                className={`w-full py-3 rounded shadow transition flex items-center justify-center gap-2 font-bold cursor-pointer ${
+                    isDarkMode 
+                    ? 'bg-slate-700 hover:bg-slate-600 text-white' 
+                    : 'bg-slate-800 hover:bg-slate-700 text-white'
+                }`}
+            >
+                <Printer className="w-5 h-5" /> Podgląd Wydruku
+            </button>
+        </div>
+
+        {/* PANEL PRAWY: PODGLĄD (RAPORT) - Widoczny tylko gdy modal wydruku jest zamknięty, aby uniknąć duplikacji ID */}
+        {!isPrintPreviewOpen && (
+            <div className={`w-full lg:w-2/3 flex justify-center overflow-x-auto lg:overflow-visible p-4 lg:p-0 rounded border lg:border-none transition-colors duration-300 ${
+                isDarkMode 
+                ? 'bg-slate-800 border-slate-700' 
+                : 'bg-gray-300 lg:bg-transparent border-gray-400'
+            }`}>
+                {renderReport()}
+            </div>
+        )}
+      </main>
+    </div>
+  );
+}

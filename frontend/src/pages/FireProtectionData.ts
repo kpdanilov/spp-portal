@@ -1,0 +1,42 @@
+export const DB_VERSION = "3.8";
+
+export const PREDEFINED_DEVICES = [
+    { name: "Moduł linii sygnalizatorów", manufacturer: "Bosch", model: "FLM-420-NAC-S", currentStandby: 15, currentAlarm: 15 },
+    { name: "Czujka zasysająca 1-detektorowa", manufacturer: "Producent X", model: "ASD-1", currentStandby: 280, currentAlarm: 340 },
+    { name: "Sygnalizator optyczno-akustyczny", manufacturer: "W2", model: "SA-K7", currentStandby: 0, currentAlarm: 65 },
+    { name: "Ręczny Ostrzegacz Pożarowy", manufacturer: "Bosch", model: "FMC-210", currentStandby: 2, currentAlarm: 15 },
+    { name: "Centrala Sygnalizacji Pożarowej", manufacturer: "Polon", model: "Ignis 2000", currentStandby: 150, currentAlarm: 200 },
+];
+
+export const DEFAULT_POWER_SUPPLIES = [
+    { id: 'mx-101', manufacturer: "Merawex", model: "ZSP100-1.5A-07", maxCurrent: 1.5, maxCapacity: 7, selfConsumption: 0.017 },
+    { id: 'mx-102', manufacturer: "Merawex", model: "ZSP100-1.5A-18", maxCurrent: 1.5, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-103', manufacturer: "Merawex", model: "ZSP100-2.5A-18", maxCurrent: 2.5, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-104', manufacturer: "Merawex", model: "ZSP100-4.0A-18", maxCurrent: 4.0, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-105', manufacturer: "Merawex", model: "ZSP100-4.0A-40", maxCurrent: 4.0, maxCapacity: 40, selfConsumption: 0.017 },
+    { id: 'mx-106', manufacturer: "Merawex", model: "ZSP100-5.5A-40", maxCurrent: 5.5, maxCapacity: 40, selfConsumption: 0.017 },
+    { id: 'mx-107a', manufacturer: "Merawex", model: "ZSP100-7.5A-40", maxCurrent: 7.5, maxCapacity: 40, selfConsumption: 0.025 },
+    { id: 'mx-107b', manufacturer: "Merawex", model: "ZSP100-7.5A-75", maxCurrent: 7.5, maxCapacity: 75, selfConsumption: 0.025 },
+    { id: 'mx-107', manufacturer: "Merawex", model: "ZSP100-10.0A-40", maxCurrent: 10.0, maxCapacity: 40, selfConsumption: 0.025 },
+    { id: 'mx-108', manufacturer: "Merawex", model: "ZSP100-10.0A-75", maxCurrent: 10.0, maxCapacity: 75, selfConsumption: 0.025 },
+    { id: 'mx-109', manufacturer: "Merawex", model: "ZSP100-12.0A-75", maxCurrent: 12.0, maxCapacity: 75, selfConsumption: 0.025 },
+    { id: 'mx-201', manufacturer: "Merawex", model: "ZSP135-DR-2A-1 (17Ah)", maxCurrent: 2.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-202', manufacturer: "Merawex", model: "ZSP135-DR-3A-1 (17Ah)", maxCurrent: 3.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-203', manufacturer: "Merawex", model: "ZSP135-DR-3A-2 (40Ah)", maxCurrent: 3.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-204', manufacturer: "Merawex", model: "ZSP135-DR-5A-1 (17Ah)", maxCurrent: 5.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-205', manufacturer: "Merawex", model: "ZSP135-DR-5A-2 (40Ah)", maxCurrent: 5.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-206', manufacturer: "Merawex", model: "ZSP135-DR-7A-2 (40Ah)", maxCurrent: 7.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-207', manufacturer: "Merawex", model: "ZSP135-DR-7A-3 (75Ah)", maxCurrent: 7.0, maxCapacity: 75, selfConsumption: 0.035 },
+    { id: 'kb-401', manufacturer: "Kabe", model: "KBZB-40-1.2A-7Ah", maxCurrent: 1.2, maxCapacity: 7, selfConsumption: 0.003 },
+    { id: 'kb-402', manufacturer: "Kabe", model: "KBZB-40-1.8A-18Ah", maxCurrent: 1.8, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-403', manufacturer: "Kabe", model: "KBZB-40-2.7A-18Ah", maxCurrent: 2.7, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-404', manufacturer: "Kabe", model: "KBZB-40-3.7A-18Ah", maxCurrent: 3.7, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-405', manufacturer: "Kabe", model: "KBZB-40-3.7A-26Ah", maxCurrent: 3.7, maxCapacity: 26, selfConsumption: 0.003 },
+    { id: 'kb-406', manufacturer: "Kabe", model: "KBZB-40-3.7A-40Ah", maxCurrent: 3.7, maxCapacity: 40, selfConsumption: 0.003 },
+    { id: 'kb-407', manufacturer: "Kabe", model: "KBZB-40-5.5A-26Ah", maxCurrent: 5.5, maxCapacity: 26, selfConsumption: 0.003 },
+    { id: 'kb-408', manufacturer: "Kabe", model: "KBZB-40-5.5A-40Ah", maxCurrent: 5.5, maxCapacity: 40, selfConsumption: 0.003 },
+    { id: 'kb-409', manufacturer: "Kabe", model: "KBZB-40-5.5A-65Ah", maxCurrent: 5.5, maxCapacity: 65, selfConsumption: 0.003 },
+    { id: 'kb-410', manufacturer: "Kabe", model: "KBZB-40-11.5A-40Ah", maxCurrent: 11.5, maxCapacity: 40, selfConsumption: 0.007 },
+    { id: 'kb-411', manufacturer: "Kabe", model: "KBZB-40-11.5A-65Ah", maxCurrent: 11.5, maxCapacity: 65, selfConsumption: 0.007 },
+    { id: 'kb-412', manufacturer: "Kabe", model: "KBZB-40-11.5A-75Ah", maxCurrent: 11.5, maxCapacity: 75, selfConsumption: 0.007 },
+];

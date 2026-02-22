@@ -1,0 +1,1047 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+    Plus, Trash2, Battery, Zap, Save, Calculator,
+    Settings, CheckCircle, XCircle, Moon, Sun, Printer, ArrowLeft,
+    AlertCircle, FolderOpen, FileText, Database, RotateCcw, Info, Edit2, X, Filter, Search, AlertTriangle
+} from 'lucide-react';
+
+// Wersja bazy danych - zmiana tej wartości wymusi aktualizację u użytkownika
+const DB_VERSION = "3.8";
+
+// --- BAZA DANYCH: URZĄDZENIA ---
+const PREDEFINED_DEVICES = [
+    { name: "Moduł linii sygnalizatorów", manufacturer: "Bosch", model: "FLM-420-NAC-S", currentStandby: 15, currentAlarm: 15 },
+    { name: "Czujka zasysająca 1-detektorowa", manufacturer: "Producent X", model: "ASD-1", currentStandby: 280, currentAlarm: 340 },
+    { name: "Sygnalizator optyczno-akustyczny", manufacturer: "W2", model: "SA-K7", currentStandby: 0, currentAlarm: 65 },
+    { name: "Ręczny Ostrzegacz Pożarowy", manufacturer: "Bosch", model: "FMC-210", currentStandby: 2, currentAlarm: 15 },
+    { name: "Centrala Sygnalizacji Pożarowej", manufacturer: "Polon", model: "Ignis 2000", currentStandby: 150, currentAlarm: 200 },
+];
+
+// --- BAZA DANYCH: ZASILACZE ---
+const DEFAULT_POWER_SUPPLIES = [
+    // MERAWEX ZSP100 (1.5A - 5.5A -> 17mA)
+    { id: 'mx-101', manufacturer: "Merawex", model: "ZSP100-1.5A-07", maxCurrent: 1.5, maxCapacity: 7, selfConsumption: 0.017 },
+    { id: 'mx-102', manufacturer: "Merawex", model: "ZSP100-1.5A-18", maxCurrent: 1.5, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-103', manufacturer: "Merawex", model: "ZSP100-2.5A-18", maxCurrent: 2.5, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-104', manufacturer: "Merawex", model: "ZSP100-4.0A-18", maxCurrent: 4.0, maxCapacity: 18, selfConsumption: 0.017 },
+    { id: 'mx-105', manufacturer: "Merawex", model: "ZSP100-4.0A-40", maxCurrent: 4.0, maxCapacity: 40, selfConsumption: 0.017 },
+    { id: 'mx-106', manufacturer: "Merawex", model: "ZSP100-5.5A-40", maxCurrent: 5.5, maxCapacity: 40, selfConsumption: 0.017 },
+    // MERAWEX ZSP100 (7.5A - 12A -> 25mA)
+    { id: 'mx-107a', manufacturer: "Merawex", model: "ZSP100-7.5A-40", maxCurrent: 7.5, maxCapacity: 40, selfConsumption: 0.025 },
+    { id: 'mx-107b', manufacturer: "Merawex", model: "ZSP100-7.5A-75", maxCurrent: 7.5, maxCapacity: 75, selfConsumption: 0.025 },
+    { id: 'mx-107', manufacturer: "Merawex", model: "ZSP100-10.0A-40", maxCurrent: 10.0, maxCapacity: 40, selfConsumption: 0.025 },
+    { id: 'mx-108', manufacturer: "Merawex", model: "ZSP100-10.0A-75", maxCurrent: 10.0, maxCapacity: 75, selfConsumption: 0.025 },
+    { id: 'mx-109', manufacturer: "Merawex", model: "ZSP100-12.0A-75", maxCurrent: 12.0, maxCapacity: 75, selfConsumption: 0.025 },
+
+    // MERAWEX ZSP135 (35mA)
+    { id: 'mx-201', manufacturer: "Merawex", model: "ZSP135-DR-2A-1 (17Ah)", maxCurrent: 2.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-202', manufacturer: "Merawex", model: "ZSP135-DR-3A-1 (17Ah)", maxCurrent: 3.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-203', manufacturer: "Merawex", model: "ZSP135-DR-3A-2 (40Ah)", maxCurrent: 3.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-204', manufacturer: "Merawex", model: "ZSP135-DR-5A-1 (17Ah)", maxCurrent: 5.0, maxCapacity: 17, selfConsumption: 0.035 },
+    { id: 'mx-205', manufacturer: "Merawex", model: "ZSP135-DR-5A-2 (40Ah)", maxCurrent: 5.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-206', manufacturer: "Merawex", model: "ZSP135-DR-7A-2 (40Ah)", maxCurrent: 7.0, maxCapacity: 40, selfConsumption: 0.035 },
+    { id: 'mx-207', manufacturer: "Merawex", model: "ZSP135-DR-7A-3 (75Ah)", maxCurrent: 7.0, maxCapacity: 75, selfConsumption: 0.035 },
+
+    // KABE KBZB-40 (30mA)
+    { id: 'kb-401', manufacturer: "Kabe", model: "KBZB-40-1.2A-7Ah", maxCurrent: 1.2, maxCapacity: 7, selfConsumption: 0.003 },
+    { id: 'kb-402', manufacturer: "Kabe", model: "KBZB-40-1.8A-18Ah", maxCurrent: 1.8, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-403', manufacturer: "Kabe", model: "KBZB-40-2.7A-18Ah", maxCurrent: 2.7, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-404', manufacturer: "Kabe", model: "KBZB-40-3.7A-18Ah", maxCurrent: 3.7, maxCapacity: 18, selfConsumption: 0.003 },
+    { id: 'kb-405', manufacturer: "Kabe", model: "KBZB-40-3.7A-26Ah", maxCurrent: 3.7, maxCapacity: 26, selfConsumption: 0.003 },
+    { id: 'kb-406', manufacturer: "Kabe", model: "KBZB-40-3.7A-40Ah", maxCurrent: 3.7, maxCapacity: 40, selfConsumption: 0.003 },
+    { id: 'kb-407', manufacturer: "Kabe", model: "KBZB-40-5.5A-26Ah", maxCurrent: 5.5, maxCapacity: 26, selfConsumption: 0.003 },
+    { id: 'kb-408', manufacturer: "Kabe", model: "KBZB-40-5.5A-40Ah", maxCurrent: 5.5, maxCapacity: 40, selfConsumption: 0.003 },
+    { id: 'kb-409', manufacturer: "Kabe", model: "KBZB-40-5.5A-65Ah", maxCurrent: 5.5, maxCapacity: 65, selfConsumption: 0.003 },
+    // Modele 11.5A -> 7mA
+    { id: 'kb-410', manufacturer: "Kabe", model: "KBZB-40-11.5A-40Ah", maxCurrent: 11.5, maxCapacity: 40, selfConsumption: 0.007 },
+    { id: 'kb-411', manufacturer: "Kabe", model: "KBZB-40-11.5A-65Ah", maxCurrent: 11.5, maxCapacity: 65, selfConsumption: 0.007 },
+    { id: 'kb-412', manufacturer: "Kabe", model: "KBZB-40-11.5A-75Ah", maxCurrent: 11.5, maxCapacity: 75, selfConsumption: 0.007 },
+];
+
+// --- HELPERS ---
+const getSavedProjects = () => {
+    try {
+        return JSON.parse(localStorage.getItem('ppo_projects') || '{}');
+    } catch {
+        return {};
+    }
+};
+
+// --- KOMPONENTY UI ---
+
+const Card = ({ title, children, className = "", action = null }) => (
+    <div className= {`bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden transition-colors ${className}`}>
+        <div className="bg-slate-50 dark:bg-slate-700/50 px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between" >
+            <h3 className="font-semibold text-slate-700 dark:text-slate-200" > { title } </h3>
+{ action && <div>{ action } </div> }
+</div>
+    < div className = "p-6" > { children } </div>
+        </div>
+);
+
+const InputGroup = ({ label, value, onChange, unit, type = "number", step = "1", placeholder = "" }) => (
+    <div className= "flex flex-col gap-1" >
+    <label className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide" > { label } </label>
+        < div className = "relative" >
+            <input
+        type={ type }
+step = { step }
+value = { value }
+onChange = {(e) => onChange(type === 'number' ? (parseFloat(e.target.value) || 0) : e.target.value)}
+placeholder = { placeholder }
+className = "w-full pl-3 pr-8 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400"
+    />
+    { unit && <span className="absolute right-3 top-2 text-sm text-slate-400 dark:text-slate-500 font-medium" > { unit } </span>}
+</div>
+    </div>
+);
+
+// Generic Modal Container
+const Modal = ({ title, onClose, children, maxWidth = "max-w-lg" }) => (
+    <div className= "fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" >
+    <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full ${maxWidth} overflow-hidden border border-slate-200 dark:border-slate-700 flex flex-col max-h-[90vh]`}>
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 flex-shrink-0" >
+            <h3 className="font-bold text-lg text-slate-800 dark:text-white" > { title } </h3>
+                < button onClick = { onClose } className = "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors" >
+                    <XCircle size={ 24 } />
+                        </button>
+                        </div>
+                        < div className = "p-6 overflow-y-auto" >
+                            { children }
+                            </div>
+                            </div>
+                            </div>
+);
+
+// Custom Confirmation Dialog
+const ConfirmDialog = ({ isOpen, title, message, onConfirm, onCancel, confirmText = "Tak", cancelText = "Anuluj", isDestructive = false }) => {
+    if (!isOpen) return null;
+    return (
+        <div className= "fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" >
+        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl max-w-sm w-full p-6 border border-slate-200 dark:border-slate-700 animate-in fade-in zoom-in duration-200" >
+            <div className="flex flex-col items-center text-center" >
+                <div className={ `p-3 rounded-full mb-4 ${isDestructive ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-600'}` }>
+                    { isDestructive?<AlertTriangle size = { 32 } /> : <Info size={ 32 } />
+}
+</div>
+    < h3 className = "text-lg font-bold text-slate-900 dark:text-white mb-2" > { title } </h3>
+        < p className = "text-sm text-slate-500 dark:text-slate-400 mb-6" > { message } </p>
+            < div className = "flex gap-3 w-full" >
+                <button onClick={ onCancel } className = "flex-1 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg font-medium hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors" >
+                    { cancelText }
+                    </button>
+                    < button onClick = { onConfirm } className = {`flex-1 px-4 py-2 text-white rounded-lg font-medium transition-colors ${isDestructive ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                        { confirmText }
+                        </button>
+                        </div>
+                        </div>
+                        </div>
+                        </div>
+  );
+};
+
+// Custom Alert (Notification)
+const Notification = ({ message, type = 'success', onClose }) => {
+    if (!message) return null;
+    return (
+        <div className= {`fixed top-4 right-4 z-[300] px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-5 duration-300 ${type === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`
+}>
+    { type === 'success' ? <CheckCircle size={ 20 } /> : <AlertTriangle size={20} / >}
+<span className="font-medium text-sm" > { message } </span>
+    < button onClick = { onClose } className = "ml-2 hover:opacity-80" > <X size={ 16 } /></button >
+        </div>
+  );
+};
+
+
+// --- KOMPONENT WYDRUKU ---
+
+const PrintTemplate = ({ data, onClose }) => {
+    if (!data) return null;
+    const { devices, finalTotals, params, selectedPsu, projectInfo } = data;
+    const handlePrint = () => window.print();
+    const currentDate = new Date().toLocaleDateString('pl-PL');
+    const formulaString = "Q = k * ((I_doz * t_doz) + (I_al * t_al))";
+
+    return (
+        <div className= "fixed inset-0 z-[100] bg-slate-800/90 flex flex-col items-center justify-start overflow-auto print:bg-white print:static print:block print:h-auto print:overflow-visible" >
+        {/* Toolbar */ }
+        < div className = "w-full bg-slate-900 text-white p-4 flex justify-between items-center print:hidden shadow-md sticky top-0 z-50" >
+            <div className="flex items-center gap-4" >
+                <button onClick={ onClose } className = "flex items-center gap-2 hover:text-gray-300 transition-colors" >
+                    <ArrowLeft className="w-5 h-5" /> Powrót
+                        </button>
+                        < span className = "text-gray-600" >| </span>
+                            < span className = "font-semibold" > Podgląd wydruku </span>
+                                </div>
+                                < button onClick = { handlePrint } className = "bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors shadow-sm" >
+                                    <Printer className="w-5 h-5" /> Drukuj / Zapisz PDF
+                                        </button>
+                                        </div>
+
+    {/* A4 Sheet */ }
+    <div className="bg-white text-black w-[210mm] min-h-[297mm] p-[15mm] my-8 shadow-2xl print:shadow-none print:m-0 print:w-full print:h-auto print:min-h-0 relative flex flex-col" >
+
+        {/* Content Container - pushes footer down */ }
+        < div className = "flex-grow" >
+            <div className="border-b-2 border-slate-800 pb-4 mb-8 flex justify-between items-end" >
+                <div>
+                <h1 className="text-2xl font-bold uppercase tracking-wider text-slate-900" > Bilans Energetyczny </h1>
+                    < p className = "text-sm text-slate-600 mt-1" > Zgodnie z normą PKN - CEN / TS 54 - 14 </p>
+                        </div>
+                        < div className = "text-right" >
+                            <p className="text-lg font-bold text-slate-800" > { projectInfo.projectName || "Bez nazwy" } </p>
+                                < p className = "text-sm font-medium mt-1" > Data: { currentDate } </p>
+                                    </div>
+                                    </div>
+
+    {/* 1. Parametry */ }
+    <div className="mb-8" >
+        <h2 className="text-sm font-bold uppercase border-l-4 border-blue-600 pl-2 mb-4 text-slate-700" > 1. Założenia projektowe </h2>
+            < div className = "grid grid-cols-4 gap-4 text-sm" >
+                <div className="bg-slate-50 p-2 rounded border border-slate-100" >
+                    <span className="block text-slate-500 text-xs" > Czas czuwania </span>
+                        < span className = "font-semibold" > { params.standbyTime } h </span>
+                            </div>
+                            < div className = "bg-slate-50 p-2 rounded border border-slate-100" >
+                                <span className="block text-slate-500 text-xs" > Czas alarmu </span>
+                                    < span className = "font-semibold" > { params.alarmTime } min </span>
+                                        </div>
+                                        < div className = "bg-slate-50 p-2 rounded border border-slate-100" >
+                                            <span className="block text-slate-500 text-xs" > Wsp.starzenia </span>
+                                                < span className = "font-semibold" > { params.agingFactor } % </span>
+                                                    </div>
+                                                    < div className = "bg-slate-50 p-2 rounded border border-slate-100" >
+                                                        <span className="block text-slate-500 text-xs" > Współczynnik k </span>
+                                                            < span className = "font-semibold" > { params.kFactor } </span>
+                                                                </div>
+                                                                </div>
+                                                                </div>
+
+    {/* 2. Odbiorniki */ }
+    <div className="mb-8" >
+        <h2 className="text-sm font-bold uppercase border-l-4 border-blue-600 pl-2 mb-4 text-slate-700" > 2. Zestawienie odbiorników </h2>
+            < table className = "w-full text-xs text-left border-collapse" >
+                <thead>
+                <tr className="bg-slate-100 border-b border-slate-300" >
+                    <th className="p-2 border border-slate-200" > Urządzenie / Model </th>
+                        < th className = "p-2 border border-slate-200 text-center" > Ilość </th>
+                            < th className = "p-2 border border-slate-200 text-right" > I doz[mA] </th>
+                                < th className = "p-2 border border-slate-200 text-right" > I al[mA] </th>
+                                    < th className = "p-2 border border-slate-200 text-right" > Suma Dozór </th>
+                                        < th className = "p-2 border border-slate-200 text-right" > Suma Alarm </th>
+                                            </tr>
+                                            </thead>
+                                            <tbody>
+    {
+        devices.map((dev, i) => (
+            <tr key= { i } className = "border-b border-slate-200" >
+            <td className="p-2 border-r border-slate-200 font-medium" >
+            { dev.name } < br />
+        <span className="text-slate-500 font-normal" > { dev.model } </span>
+        </td>
+        < td className = "p-2 border-r border-slate-200 text-center" > { dev.quantity } </td>
+        < td className = "p-2 border-r border-slate-200 text-right" > { dev.currentStandby } </td>
+        < td className = "p-2 border-r border-slate-200 text-right" > { dev.currentAlarm } </td>
+        < td className = "p-2 border-r border-slate-200 text-right font-semibold" > {(dev.currentStandby * dev.quantity).toFixed(0)} </td>
+            < td className = "p-2 text-right font-semibold" > {(dev.currentAlarm * dev.quantity).toFixed(0)
+}</td>
+    </tr>
+                        ))}
+</tbody>
+    < tfoot >
+    <tr className="bg-slate-100 font-bold" >
+        <td className="p-2 border-t border-slate-300 text-right" colSpan = "4" > SUMA ODBIORNIKÓW: </td>
+            < td className = "p-2 border-t border-slate-300 text-right" > {(finalTotals.devicesStandbyA * 1000).toFixed(0)} mA </td>
+                < td className = "p-2 border-t border-slate-300 text-right" > {(finalTotals.devicesAlarmA * 1000).toFixed(0)} mA </td>
+                    </tr>
+{
+    selectedPsu && (
+        <tr className="bg-white text-slate-600" >
+            <td className="p-2 border-t border-slate-200 text-right text-[10px] italic" colSpan = "4" >
+                + PRĄD WŁASNY ZASILACZA({ selectedPsu.manufacturer } { selectedPsu.model }):
+    </td>
+        < td className = "p-2 border-t border-slate-200 text-right text-[10px]" >
+            {(selectedPsu.selfConsumption * 1000).toFixed(0)
+} mA
+    </td>
+    < td className = "p-2 border-t border-slate-200 text-right text-[10px]" >
+        {(selectedPsu.selfConsumption * 1000).toFixed(0)} mA
+            </td>
+            </tr>
+                        )}
+<tr className="bg-slate-200 font-bold border-t-2 border-slate-400" >
+    <td className="p-2 text-right" colSpan = "4" > SUMA CAŁKOWITA(I): </td>
+        < td className = "p-2 text-right text-blue-800" > {(finalTotals.totalStandbyA * 1000).toFixed(0)} mA </td>
+            < td className = "p-2 text-right text-red-800" > {(finalTotals.totalAlarmA * 1000).toFixed(0)} mA </td>
+                </tr>
+                </tfoot>
+                </table>
+                </div>
+
+{/* 3. Wyniki */ }
+<div className="grid grid-cols-2 gap-8 mb-12" >
+    <div>
+    <h2 className="text-sm font-bold uppercase border-l-4 border-blue-600 pl-2 mb-4 text-slate-700" > 3. Wyniki obliczeń </h2>
+        < div className = "space-y-2 text-sm border border-slate-200 p-4 rounded" >
+            <div className="flex justify-between" >
+                <span>Pojemność z dozorowania i alarmu: </span>
+                    <span>
+{ ((finalTotals.totalStandbyA * params.standbyTime) + (finalTotals.totalAlarmA * (params.alarmTime / 60))).toFixed(3) } Ah
+    </span>
+    </div>
+    < div className = "flex justify-between text-xs text-slate-500 italic mt-1 pb-2 border-b border-slate-100" >
+        <span>Wzór: { formulaString } </span>
+            </div>
+            < div className = "flex justify-between font-medium pt-2 mt-2" >
+                <span>Pojemność po uwzgl.k = { params.kFactor }: </span>
+                    < span > { finalTotals.capacityRaw.toFixed(2) } Ah </span>
+                        </div>
+                        < div className = "flex justify-between font-bold text-lg pt-2 border-t border-slate-300 mt-2" >
+                            <span>Pojemność wymagana(+{ params.agingFactor } %): </span>
+                                < span > { finalTotals.requiredCapacity.toFixed(2) } Ah </span>
+                                    </div>
+                                    </div>
+                                    </div>
+                                    < div >
+                                    <h2 className="text-sm font-bold uppercase border-l-4 border-green-600 pl-2 mb-4 text-slate-700" > 4. Dobór urządzenia </h2>
+                                        < div className = "border border-slate-200 p-4 rounded bg-green-50/50" >
+                                        {
+                                            selectedPsu?(
+                            <>
+                                            <div className="text-sm text-slate-600 mb-1" > Wybrany zasilacz: </div>
+                                                < div className = "font-bold text-lg text-slate-800" > { selectedPsu.manufacturer } </div>
+                                                    < div className = "font-medium text-base mb-2" > { selectedPsu.model } </div>
+                                                        < div className = "text-xs text-slate-500 mt-2 grid grid-cols-2 gap-2" >
+                                                            <div>Max Aku: <b>{ selectedPsu.maxCapacity } Ah < /b></div >
+                                                                <div>Wydajność: <b>{ selectedPsu.maxCurrent } A < /b></div >
+                                                                    <div>Prąd własny: <b>{ selectedPsu.selfConsumption } A < /b></div >
+                                                                        </div>
+                                                                        </>
+                        ) : (
+    <div className= "text-red-600 font-bold text-sm" > Nie wybrano zasilacza lub żaden nie spełnia wymagań.</div>
+                        )}
+</div>
+    </div>
+    </div>
+    </div>
+
+{/* Stopka - Pushed to bottom with mt-auto in flex container */ }
+<div className="mt-8 pt-4" >
+    {!projectInfo.hideOnPrint ? (
+        <div className= "border-t-2 border-slate-800 pt-4" >
+        <h3 className="text-xs font-bold uppercase text-slate-500 mb-4" > Projektant Systemu </h3>
+            < div className = "flex justify-between items-end" >
+                <div>
+                <p className="font-bold text-lg" > { projectInfo.designer || "..................................................." } </p>
+{
+    (projectInfo.license || projectInfo.specialty) && (
+        <div className="text-sm text-slate-600 mt-1" >
+            { projectInfo.license && <div>Nr upr: { projectInfo.license } </div> }
+    { projectInfo.specialty && <div>Spec: { projectInfo.specialty } </div> }
+    </div>
+                            )
+}
+</div>
+    < div className = "text-right w-64" >
+        <div className="border-b border-dotted border-slate-400 h-8 mb-1" > </div>
+            < p className = "text-xs text-slate-400 text-center" > Podpis </p>
+                </div>
+                </div>
+                </div>
+            ) : (
+    <div className= "border-t border-slate-300 pt-2 text-center text-xs text-slate-400" >
+    Wygenerowano automatycznie w aplikacji Bilans PPOŻ
+        </div>
+            )}
+</div>
+
+    </div>
+    </div>
+  );
+};
+
+// --- GŁÓWNA APLIKACJA ---
+
+export default function PowerBudgetCalculator() {
+    const [isDarkMode, setIsDarkMode] = useState(false);
+    const [showPrintPreview, setShowPrintPreview] = useState(false);
+    const [showProjectsModal, setShowProjectsModal] = useState(false);
+    const [showPsuDbModal, setShowPsuDbModal] = useState(false);
+    const [saveStatus, setSaveStatus] = useState(null);
+
+    // UI State for Selection & Filter
+    const [showAllPsus, setShowAllPsus] = useState(false);
+    const [filterText, setFilterText] = useState("");
+
+    // States for Custom Dialogs
+    const [notification, setNotification] = useState(null);
+    const [confirmDialog, setConfirmDialog] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
+
+    // --- GLOBALNA BAZA ZASILACZY Z WERSJONOWANIEM ---
+    const [powerSupplies, setPowerSupplies] = useState(() => {
+        try {
+            const savedVersion = localStorage.getItem('ppo_db_version');
+            const savedDb = localStorage.getItem('ppo_psu_db');
+            if (savedVersion !== DB_VERSION || !savedDb) {
+                return DEFAULT_POWER_SUPPLIES;
+            }
+            return JSON.parse(savedDb);
+        } catch { return DEFAULT_POWER_SUPPLIES; }
+    });
+
+    useEffect(() => {
+        localStorage.setItem('ppo_psu_db', JSON.stringify(powerSupplies));
+        localStorage.setItem('ppo_db_version', DB_VERSION);
+    }, [powerSupplies]);
+
+    const [newPsu, setNewPsu] = useState({ manufacturer: "", model: "", maxCurrent: 0, maxCapacity: 0, selfConsumption: 0 });
+    const [editingId, setEditingId] = useState(null);
+
+    // --- STAN PROJEKTU ---
+    const [projectInfo, setProjectInfo] = useState({
+        projectName: "Nowy Projekt ZAS1",
+        designer: "",
+        license: "",
+        specialty: "",
+        hideOnPrint: false,
+        selectedPsuId: null
+    });
+
+    const [params, setParams] = useState({
+        standbyTime: 72, alarmTime: 30, agingFactor: 25, kFactor: 1.0,
+    });
+
+    const [devices, setDevices] = useState([
+        { id: 1, ...PREDEFINED_DEVICES[0], quantity: 2 },
+    ]);
+
+    const [newDevice, setNewDevice] = useState({
+        name: "", manufacturer: "", model: "", quantity: 1, currentStandby: 0, currentAlarm: 0,
+    });
+
+    const [savedProjectsList, setSavedProjectsList] = useState({});
+
+    // Helper for localStorage safely
+    const getSavedProjects = () => {
+        try { return JSON.parse(localStorage.getItem('ppo_projects') || '{}'); } catch { return {}; }
+    };
+
+    useEffect(() => {
+        if (showProjectsModal) setSavedProjectsList(getSavedProjects());
+    }, [showProjectsModal]);
+
+    // --- OBLICZENIA ---
+    const devicesTotals = useMemo(() => {
+        let totalStandbyCurrentMA = 0;
+        let totalAlarmCurrentMA = 0;
+        devices.forEach(dev => {
+            totalStandbyCurrentMA += dev.currentStandby * dev.quantity;
+            totalAlarmCurrentMA += dev.currentAlarm * dev.quantity;
+        });
+        return {
+            standbyMA: totalStandbyCurrentMA,
+            alarmMA: totalAlarmCurrentMA,
+            standbyA: totalStandbyCurrentMA / 1000,
+            alarmA: totalAlarmCurrentMA / 1000,
+        };
+    }, [devices]);
+
+    const analyzedPSUs = useMemo(() => {
+        return powerSupplies.map(psu => {
+            // Prąd dozorowy (bez narzutu 5% Ic)
+            const totalStandbyA = devicesTotals.standbyA + (psu.selfConsumption || 0);
+            const totalAlarmA = devicesTotals.alarmA + (psu.selfConsumption || 0);
+
+            // Wzór: Q = k * ((I_doz * t_doz) + (I_al * t_al))
+            const capacityStandby = totalStandbyA * params.standbyTime;
+            const capacityAlarm = totalAlarmA * (params.alarmTime / 60);
+
+            const capacityRaw = params.kFactor * (capacityStandby + capacityAlarm);
+            const requiredCapacity = capacityRaw * (1 + params.agingFactor / 100);
+
+            return {
+                ...psu,
+                calculatedReqCapacity: requiredCapacity,
+                isCompatible: psu.maxCapacity >= requiredCapacity && psu.maxCurrent >= totalAlarmA
+            };
+        }).sort((a, b) => {
+            if (a.isCompatible === b.isCompatible) return a.maxCapacity - b.maxCapacity;
+            return a.isCompatible ? -1 : 1;
+        });
+    }, [devicesTotals, params, powerSupplies]);
+
+    const activePsu = useMemo(() => {
+        let chosen = null;
+        if (projectInfo.selectedPsuId) {
+            const found = analyzedPSUs.find(p => p.id === projectInfo.selectedPsuId);
+            if (found) chosen = found;
+        }
+        if (!chosen) {
+            const firstCompatible = analyzedPSUs.find(p => p.isCompatible);
+            if (firstCompatible && !projectInfo.selectedPsuId) chosen = firstCompatible;
+        }
+        return chosen;
+    }, [projectInfo.selectedPsuId, analyzedPSUs]);
+
+    const finalDisplayTotals = useMemo(() => {
+        const psuSelf = activePsu ? (activePsu.selfConsumption || 0) : 0;
+        const totalStandbyA = devicesTotals.standbyA + psuSelf;
+        const totalAlarmA = devicesTotals.alarmA + psuSelf;
+        const capacityStandby = totalStandbyA * params.standbyTime;
+        const capacityAlarm = totalAlarmA * (params.alarmTime / 60);
+        const capacityRaw = params.kFactor * (capacityStandby + capacityAlarm);
+        const requiredCapacity = capacityRaw * (1 + params.agingFactor / 100);
+
+        return {
+            devicesStandbyA: devicesTotals.standbyA,
+            devicesAlarmA: devicesTotals.alarmA,
+            totalStandbyA,
+            totalAlarmA,
+            capacityRaw: capacityRaw,
+            requiredCapacity
+        };
+    }, [devicesTotals, activePsu, params]);
+
+    // --- HANDLERS ---
+    const performSave = (force = false) => {
+        if (!projectInfo.projectName.trim()) {
+            setNotification({ message: "Wprowadź nazwę projektu!", type: "error" });
+            setTimeout(() => setNotification(null), 3000);
+            return;
+        }
+        const saved = getSavedProjects();
+        const projectName = projectInfo.projectName;
+
+        if (saved[projectName] && !force) {
+            setConfirmDialog({
+                isOpen: true,
+                title: "Projekt istnieje",
+                message: `Projekt o nazwie "${projectName}" już istnieje. Czy chcesz go nadpisać?`,
+                onConfirm: () => {
+                    setConfirmDialog({ ...confirmDialog, isOpen: false });
+                    performSave(true);
+                }
+            });
+            return;
+        }
+
+        saved[projectName] = { projectInfo, params, devices, lastModified: new Date().toISOString() };
+        localStorage.setItem('ppo_projects', JSON.stringify(saved));
+        setSavedProjectsList(saved);
+        setSaveStatus('success');
+        setNotification({ message: "Projekt został zapisany.", type: "success" });
+        setTimeout(() => {
+            setNotification(null);
+            setSaveStatus(null);
+        }, 3000);
+    };
+
+    const performLoad = (key) => {
+        setConfirmDialog({
+            isOpen: true,
+            title: "Wczytać projekt?",
+            message: `Czy na pewno chcesz wczytać "${key}"? Utracisz niezapisane zmiany.`,
+            onConfirm: () => {
+                const saved = getSavedProjects();
+                const data = saved[key];
+                if (data) {
+                    setProjectInfo(data.projectInfo);
+                    setParams(data.params);
+                    setDevices(data.devices);
+                    setShowProjectsModal(false);
+                    setNotification({ message: `Wczytano projekt: ${key}`, type: "success" });
+                    setTimeout(() => setNotification(null), 3000);
+                }
+                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+            }
+        });
+    };
+
+    const performDelete = (key) => {
+        setConfirmDialog({
+            isOpen: true,
+            title: "Usunąć projekt?",
+            message: `Czy na pewno usunąć trwale projekt "${key}"? TEGO NIE MOŻNA COFNĄĆ.`,
+            isDestructive: true,
+            onConfirm: () => {
+                const saved = getSavedProjects();
+                delete saved[key];
+                localStorage.setItem('ppo_projects', JSON.stringify(saved));
+                setSavedProjectsList(saved);
+                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+                setNotification({ message: "Projekt usunięty.", type: "success" });
+                setTimeout(() => setNotification(null), 3000);
+            }
+        });
+    };
+
+    const handleSavePsu = () => {
+        if (!newPsu.model) return;
+        if (editingId) {
+            setPowerSupplies(powerSupplies.map(p => p.id === editingId ? { ...newPsu, id: editingId } : p));
+            setEditingId(null);
+        } else {
+            setPowerSupplies([...powerSupplies, { ...newPsu, id: `psu-${Date.now()}` }]);
+        }
+        setNewPsu({ manufacturer: "", model: "", maxCurrent: 0, maxCapacity: 0, selfConsumption: 0 });
+    };
+    const handleEditClick = (psu) => { setNewPsu(psu); setEditingId(psu.id); };
+    const handleCancelEdit = () => { setEditingId(null); setNewPsu({ manufacturer: "", model: "", maxCurrent: 0, maxCapacity: 0, selfConsumption: 0 }); };
+    const handleDeletePsu = (id) => {
+        setConfirmDialog({
+            isOpen: true,
+            title: "Usunąć zasilacz?",
+            message: "Czy usunąć ten zasilacz z bazy?",
+            isDestructive: true,
+            onConfirm: () => {
+                setPowerSupplies(powerSupplies.filter(p => p.id !== id));
+                if (editingId === id) handleCancelEdit();
+                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+            }
+        });
+    };
+    const handleResetPsuDb = () => {
+        setConfirmDialog({
+            isOpen: true,
+            title: "Przywrócić bazę?",
+            message: "Czy przywrócić domyślną bazę zasilaczy? Twoje dodane zasilacze zostaną usunięte.",
+            isDestructive: true,
+            onConfirm: () => {
+                setPowerSupplies(DEFAULT_POWER_SUPPLIES);
+                setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+            }
+        });
+    };
+
+    const addDevice = () => { if (!newDevice.name) return; setDevices([...devices, { ...newDevice, id: Date.now() }]); setNewDevice({ name: "", manufacturer: "", model: "", quantity: 1, currentStandby: 0, currentAlarm: 0 }); };
+    const removeDevice = (id) => setDevices(devices.filter(d => d.id !== id));
+    const loadPreset = (preset) => setNewDevice({ ...newDevice, name: preset.name, manufacturer: preset.manufacturer, model: preset.model, currentStandby: preset.currentStandby, currentAlarm: preset.currentAlarm });
+    const filteredPsusInModal = powerSupplies.filter(p => p.model.toLowerCase().includes(filterText.toLowerCase()) || p.manufacturer.toLowerCase().includes(filterText.toLowerCase()));
+
+    return (
+        <div className= { isDarkMode? 'dark': '' } >
+        <div className="min-h-screen bg-slate-100 dark:bg-slate-900 transition-colors duration-300 p-4 md:p-8 font-sans text-slate-800 dark:text-slate-100 print:p-0" >
+
+            {/* GLOBAL NOTIFICATION */ }
+            < Notification
+    message = { notification?.message }
+    type = { notification?.type }
+    onClose = {() => setNotification(null)
+} 
+        />
+
+{/* CONFIRMATION DIALOG */ }
+<ConfirmDialog 
+            isOpen={ confirmDialog.isOpen }
+title = { confirmDialog.title }
+message = { confirmDialog.message }
+isDestructive = { confirmDialog.isDestructive }
+onConfirm = { confirmDialog.onConfirm }
+onCancel = {() => setConfirmDialog({ ...confirmDialog, isOpen: false })}
+        />
+
+    < div className = "print:hidden" >
+        {/* Header */ }
+        < header className = "max-w-7xl mx-auto mb-8 flex flex-col xl:flex-row xl:items-center justify-between gap-4" >
+            <div>
+            <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3" >
+                <Zap className="text-blue-600 dark:text-blue-400" size = { 32} />
+                    Bilans Energetyczny
+                        </h1>
+                        < p className = "text-slate-500 dark:text-slate-400 mt-1" > Zgodnie z normą PKN - CEN / TS 54 - 14 | { projectInfo.projectName } </p>
+                            </div>
+                            < div className = "flex flex-wrap gap-3" >
+                                <button onClick={ () => setIsDarkMode(!isDarkMode) } className = "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors" >
+                                    { isDarkMode?<Sun size = { 18 } /> : <Moon size={ 18 } />}
+</button>
+
+    < button onClick = {() => setShowPsuDbModal(true)} className = "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2" >
+        <Database size={ 18 } className = "text-purple-600 dark:text-purple-400" /> Baza Zasilaczy
+            </button>
+
+            < div className = "h-10 w-px bg-slate-300 dark:bg-slate-700 mx-1 hidden sm:block" > </div>
+
+                < button onClick = {() => setShowProjectsModal(true)} className = "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2" >
+                    <FolderOpen size={ 18 } className = "text-yellow-600 dark:text-yellow-500" /> Otwórz
+                        </button>
+
+                        < button onClick = {() => performSave(false)} className = {`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 border ${saveStatus === 'success' ? 'bg-green-100 border-green-200 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-400' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'}`}>
+                            { saveStatus === 'success' ? <CheckCircle size={ 18 } /> : <Save size={18} className="text-blue-600 dark:text-blue-400" / >}
+{ saveStatus === 'success' ? 'Zapisano!' : 'Zapisz' }
+</button>
+
+    < button onClick = {() => setShowPrintPreview(true)} className = "bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 shadow-md shadow-blue-200 dark:shadow-none transition-all flex items-center gap-2 ml-auto sm:ml-0" >
+        <FileText size={ 18 } /> Podgląd
+            </button>
+            </div>
+            </header>
+
+            < main className = "max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6" >
+
+                {/* KOLUMNA 1 & 2: Urządzenia */ }
+                < div className = "lg:col-span-2 flex flex-col gap-6" >
+                    <Card title="Dodaj urządzenie do bilansu" >
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end" >
+                            <div className="md:col-span-4" >
+                                <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1 block" > Wybierz z bazy </label>
+                                    < select className = "w-full p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-700 dark:text-slate-200 outline-none" onChange = {(e) => { const dev = PREDEFINED_DEVICES.find(d => d.model === e.target.value); if (dev) loadPreset(dev); }}>
+                                        <option value="" > --Wybierz urządzenie-- </option>
+{ PREDEFINED_DEVICES.map(d => (<option key= { d.model } value = { d.model } > { d.name }({ d.model }) </option>)) }
+</select>
+    </div>
+    < div className = "md:col-span-8" >
+        <InputGroup label="Nazwa urządzenia" type = "text" value = { newDevice.name } onChange = {(v) => setNewDevice({ ...newDevice, name: v ? v.toString() : "" })} unit = "" />
+            </div>
+            </div>
+            < div className = "grid grid-cols-1 md:grid-cols-6 gap-4 mt-4" >
+                <div className="md:col-span-2" >
+                    <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1 block" > Model / Typ </label>
+                        < input type = "text" value = { newDevice.model } onChange = { e => setNewDevice({ ...newDevice, model: e.target.value })} className = "w-full p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-700 dark:text-slate-200" />
+                            </div>
+                            < div className = "md:col-span-1" > <InputGroup label="Ilość" value = { newDevice.quantity } onChange = {(v) => setNewDevice({ ...newDevice, quantity: parseInt(v) || 1 })} /></div >
+                                <div className="md:col-span-1" > <InputGroup label="I_doz [mA]" value = { newDevice.currentStandby } onChange = {(v) => setNewDevice({ ...newDevice, currentStandby: parseFloat(v) || 0 })} /></div >
+                                    <div className="md:col-span-1" > <InputGroup label="I_alarm [mA]" value = { newDevice.currentAlarm } onChange = {(v) => setNewDevice({ ...newDevice, currentAlarm: parseFloat(v) || 0 })} /></div >
+                                        <div className="md:col-span-1 flex items-end" > <button onClick={ addDevice } className = "w-full bg-slate-800 dark:bg-blue-600 text-white p-2 rounded-lg hover:bg-slate-700 dark:hover:bg-blue-700 transition-colors flex justify-center items-center h-[38px]" > <Plus size={ 20 } /></button > </div>
+                                            </div>
+                                            </Card>
+
+                                            < Card title = {`Lista odbiorników (${devices.length})`} className = "flex-1" >
+                                                <div className="overflow-x-auto" >
+                                                    <table className="w-full text-sm text-left" >
+                                                        <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400 uppercase font-medium border-b border-slate-200 dark:border-slate-700" >
+                                                            <tr>
+                                                            <th className="px-4 py-3" > Nazwa </th>
+                                                                < th className = "px-4 py-3 text-center" > Ilość </th>
+                                                                    < th className = "px-4 py-3 text-right" > Jedn.Dozór </th>
+                                                                        < th className = "px-4 py-3 text-right" > Razem Alarm </th>
+                                                                            < th className = "px-4 py-3 text-center" > Akcja </th>
+                                                                                </tr>
+                                                                                </thead>
+                                                                                < tbody className = "divide-y divide-slate-100 dark:divide-slate-700" >
+                                                                                {
+                                                                                    devices.map((device) => (
+                                                                                        <tr key= { device.id } className = "hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors" >
+                                                                                        <td className="px-4 py-3 font-medium text-slate-700 dark:text-slate-200" >
+                                                                                        { device.name }
+                                                                                    < div className = "text-xs text-slate-400 dark:text-slate-500 font-normal" > { device.manufacturer } { device.model } </div>
+                                                                                    </td>
+                                                                                    < td className = "px-4 py-3 text-center" >
+                                                                                    <input type="number" className = "w-16 text-center border border-slate-200 dark:border-slate-600 rounded p-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200" value = { device.quantity } onChange = {(e) => { const newQty = parseInt(e.target.value) || 0; setDevices(devices.map(d => d.id === device.id ? { ...d, quantity: newQty } : d));
+                                                                                }} />
+                                                                                    </td>
+                                                                                    < td className = "px-4 py-3 text-right text-slate-500 dark:text-slate-400" > { device.currentStandby } mA </td>
+                                                                                        < td className = "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400" > {(device.currentAlarm * device.quantity).toFixed(0)} mA </td>
+                                                                                            < td className = "px-4 py-3 text-center" > <button onClick={ () => removeDevice(device.id) } className = "text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition-colors" > <Trash2 size={ 18 } /></button > </td>
+                                                                                                </tr>
+                        ))}
+</tbody>
+    < tfoot className = "bg-slate-50 dark:bg-slate-700/50 border-t border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200" >
+        <tr>
+        <td className="px-4 py-3" > SUMA ODBIORNIKÓW </td>
+            < td className = "px-4 py-3 text-center" > { devices.reduce((acc, d) => acc + d.quantity, 0) } </td>
+                < td className = "px-4 py-3" > </td>
+                    < td className = "px-4 py-3 text-right text-red-700 dark:text-red-400" > {(devicesTotals.alarmMA).toFixed(0)} mA </td>
+                        < td > </td>
+                        </tr>
+                        </tfoot>
+                        </table>
+                        </div>
+                        </Card>
+                        </div>
+
+{/* KOLUMNA 3: Zarządzanie i Wyniki */ }
+<div className="flex flex-col gap-6" >
+
+    {/* DANE PROJEKTU */ }
+    < Card title = "Dane Projektu" className = "border-l-4 border-l-purple-500" >
+        <div className="space-y-4" >
+            <InputGroup label="Nazwa Projektu" type = "text" value = { projectInfo.projectName } onChange = {(v) => setProjectInfo({ ...projectInfo, projectName: v })} placeholder = "np. Biurowiec ZAS1" />
+                <InputGroup label="Projektant" type = "text" value = { projectInfo.designer } onChange = {(v) => setProjectInfo({ ...projectInfo, designer: v })} placeholder = "Imię i Nazwisko" />
+                    <div className="grid grid-cols-2 gap-4" >
+                        <InputGroup label="Nr Uprawnień" type = "text" value = { projectInfo.license } onChange = {(v) => setProjectInfo({ ...projectInfo, license: v })} />
+                            < InputGroup label = "Specjalność" type = "text" value = { projectInfo.specialty } onChange = {(v) => setProjectInfo({ ...projectInfo, specialty: v })} />
+                                </div>
+                                < div className = "flex items-center gap-2 pt-2" >
+                                    <input type="checkbox" id = "hidePrint" checked = { projectInfo.hideOnPrint } onChange = {(e) => setProjectInfo({ ...projectInfo, hideOnPrint: e.target.checked })} className = "rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                        <label htmlFor="hidePrint" className = "text-sm text-slate-600 dark:text-slate-300 select-none cursor-pointer" > Ukryj dane projektanta na wydruku </label>
+                                            </div>
+                                            </div>
+                                            </Card>
+
+{/* Parametry */ }
+<Card title="Parametry Obliczeń" >
+    <div className="space-y-4" >
+        <InputGroup label="Czas Czuwania [h]" value = { params.standbyTime } onChange = {(v) => setParams({ ...params, standbyTime: v })} />
+            < InputGroup label = "Czas Alarmu [min]" value = { params.alarmTime } onChange = {(v) => setParams({ ...params, alarmTime: v })} />
+                < div className = "grid grid-cols-2 gap-4" >
+                    <InputGroup label="Wsp. Starzenia [%]" value = { params.agingFactor } onChange = {(v) => setParams({ ...params, agingFactor: v })} />
+                        < InputGroup label = "Wsp. k" value = { params.kFactor } onChange = {(v) => setParams({ ...params, kFactor: v })} step = "0.01" />
+                            </div>
+                            </div>
+                            </Card>
+
+{/* Wyniki */ }
+<div className="bg-slate-900 dark:bg-black rounded-xl shadow-lg text-white overflow-hidden relative border border-slate-700" >
+    <div className="p-6 relative z-10" >
+        <h3 className="text-slate-400 text-sm font-medium uppercase tracking-wider mb-4 flex items-center gap-2" >
+            <Calculator size={ 16 } /> Wynik końcowy
+                </h3>
+                < div className = "space-y-6" >
+                    <div>
+                    <div className="text-slate-400 text-xs mb-1" > Całkowity prąd alarmowy(I_al) </div>
+                        < div className = "text-2xl font-mono text-red-400" > { finalDisplayTotals.totalAlarmA.toFixed(4) } A </div>
+                            < div className = "text-xs text-slate-500 mt-1" > Odbiorniki: { finalDisplayTotals.devicesAlarmA.toFixed(4) } A + Zasilacz: { (activePsu?.selfConsumption || 0).toFixed(4) } A </div>
+                                </div>
+                                < div className = "h-px bg-slate-700 my-4" > </div>
+                                    < div >
+                                    <div className="text-slate-400 text-xs mb-1" > Wymagana pojemność(Q + { params.agingFactor } %) </div>
+                                        < div className = "flex items-baseline gap-2" >
+                                            <span className="text-4xl font-bold text-white" > { finalDisplayTotals.requiredCapacity.toFixed(2) } </span>
+                                                < span className = "text-xl text-slate-400" > Ah </span>
+                                                    </div>
+{
+    !activePsu && (
+        <div className="text-xs text-yellow-500 mt-2 flex items-center gap-1" >
+            <AlertCircle size={ 12 }/> Obliczono bez prądu własnego zasilacza! Wybierz urządzenie poniżej.
+                </div>
+                                )
+}
+</div>
+    </div>
+    </div>
+    </div>
+
+{/* Rekomendacja / SELEKCJA ZASILACZA */ }
+<Card title="Dobór Zasilacza" >
+    <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100 dark:border-slate-700" >
+        <div className="flex items-center gap-2" >
+        {
+            projectInfo.selectedPsuId ? (
+                <button 
+                                    onClick= {() => setProjectInfo({ ...projectInfo, selectedPsuId: null})
+        }
+className = "text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 px-2 py-1 rounded text-slate-600 dark:text-slate-300 transition-colors"
+    >
+    Auto - dobór
+    </button>
+                            ) : (
+    <span className= "text-xs text-blue-600 font-medium px-2 py-1 bg-blue-50 dark:bg-blue-900/30 rounded" > Tryb Automatyczny </span>
+                            )}
+</div>
+    < button
+onClick = {() => setShowAllPsus(!showAllPsus)}
+className = {`text-xs flex items-center gap-1 px-2 py-1 rounded transition-colors ${showAllPsus ? 'bg-slate-200 dark:bg-slate-700' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                        >
+    <Filter size={ 12 } /> {showAllPsus ? 'Wszystkie' : 'Tylko pasujące'}
+        </button>
+        </div>
+
+        < div className = "max-h-64 overflow-y-auto pr-2 space-y-2" >
+        {
+            analyzedPSUs.filter(p => showAllPsus || p.isCompatible || p.id === projectInfo.selectedPsuId).map((psu) => {
+                const isSelected = activePsu && activePsu.id === psu.id;
+                return (
+                    <div 
+                                    key= { psu.id }
+                onClick = {() => setProjectInfo({ ...projectInfo, selectedPsuId: psu.id })
+            }
+                                    className = {`
+                                        relative p-3 rounded-lg border cursor-pointer transition-all group
+                                        ${isSelected
+                        ? (psu.isCompatible ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-500' : 'border-red-500 bg-red-50 dark:bg-red-900/20 ring-1 ring-red-500')
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-300'}
+                                        ${!psu.isCompatible && !isSelected ? 'opacity-60 grayscale hover:grayscale-0 hover:opacity-100' : ''}
+                                    `}
+            >
+            <div className="flex items-start gap-3" >
+                <div className={ `mt-1 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${isSelected ? (psu.isCompatible ? 'border-blue-600 bg-blue-600' : 'border-red-600 bg-red-600') : 'border-slate-400'}` }>
+                    { isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+</div>
+    < div className = "flex-1" >
+        <div className="flex justify-between items-start" >
+            <div className="font-bold text-slate-800 dark:text-slate-200 text-sm" >
+                { psu.manufacturer } < span className = "font-normal text-slate-500" >| { psu.model } </span>
+                    </div>
+{
+    !psu.isCompatible && (
+        <span className="text-[10px] uppercase font-bold text-red-500 border border-red-200 px-1 rounded" > Za słaby </span>
+                                                )
+}
+</div>
+    < div className = "text-xs text-slate-500 dark:text-slate-400 mt-1 flex justify-between" >
+        <span>Max Aku: <strong>{ psu.maxCapacity }Ah < /strong></span >
+            <span>I_wł: { psu.selfConsumption } A </span>
+                < span > Wymagane: { psu.calculatedReqCapacity.toFixed(1) } Ah </span>
+                    </div>
+                    </div>
+                    </div>
+                    </div>
+                            );
+                        })}
+{
+    analyzedPSUs.filter(p => p.isCompatible).length === 0 && !showAllPsus && (
+        <div className="text-center py-4 text-sm text-slate-500" >
+            <AlertCircle className="mx-auto mb-2 text-red-400" />
+                Brak pasujących zasilaczy.< br />
+                    <button onClick={ () => setShowAllPsus(true) } className = "text-blue-600 underline mt-1" > Pokaż wszystkie </button>
+                        </div>
+                        )
+}
+</div>
+    </Card>
+
+    </div>
+    </main>
+    </div>
+
+{/* MODAL: Menedżer Projektów */ }
+{
+    showProjectsModal && (
+        <Modal title="Zapisane Projekty" onClose = {() => setShowProjectsModal(false)
+}>
+{
+    Object.keys(savedProjectsList).length === 0 ? (
+        <div className= "text-center py-8 text-slate-500" >
+        <FolderOpen size={ 48 } className = "mx-auto mb-3 opacity-20" />
+            <p>Brak zapisanych projektów.</p>
+                </div>
+                ) : (
+    <div className= "space-y-2" >
+    {
+        Object.entries(savedProjectsList).map(([key, data]) => (
+            <div key= { key } className = "flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" >
+            <div>
+            <div className="font-bold text-slate-800 dark:text-slate-200" > { key } </div>
+        < div className = "text-xs text-slate-500" >
+        { new Date(data.lastModified).toLocaleString('pl-PL') }
+        </div>
+        </div>
+        < div className = "flex gap-2" >
+        <button onClick={() => performLoad(key)} className = "p-2 text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded" title = "Wczytaj" > <FolderOpen size={ 18 } /></button >
+            <button onClick={ () => performDelete(key) } className = "p-2 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 rounded" title = "Usuń" > <Trash2 size={ 18 } /></button >
+                </div>
+                </div>
+                        ))}
+</div>
+                )}
+</Modal>
+        )}
+
+{/* MODAL: Baza Zasilaczy */ }
+{
+    showPsuDbModal && (
+        <Modal title="Baza Zasilaczy" onClose = {() => setShowPsuDbModal(false)
+} maxWidth = "max-w-3xl" >
+    <div className="mb-6 bg-slate-50 dark:bg-slate-900/50 p-4 rounded-lg border border-slate-200 dark:border-slate-700" >
+        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-2" >
+            { editingId?<Edit2 size = { 16 }/> : <Plus size={ 16 }/>}
+{ editingId ? "Edytuj zasilacz" : "Dodaj nowy zasilacz" }
+</h4>
+    < div className = "grid grid-cols-1 sm:grid-cols-5 gap-3 items-end" >
+        <div className="sm:col-span-1" >
+            <InputGroup label="Producent" type = "text" value = { newPsu.manufacturer } onChange = {(v) => setNewPsu({ ...newPsu, manufacturer: v })} placeholder = "np. Kabe" />
+                </div>
+                < div className = "sm:col-span-2" >
+                    <InputGroup label="Model" type = "text" value = { newPsu.model } onChange = {(v) => setNewPsu({ ...newPsu, model: v })} placeholder = "np. ZSPM-5A-40" />
+                        </div>
+                        < div >
+                        <InputGroup label="Max A" value = { newPsu.maxCurrent } onChange = {(v) => setNewPsu({ ...newPsu, maxCurrent: parseFloat(v) })} />
+                            </div>
+                            < div >
+                            <InputGroup label="Max Ah" value = { newPsu.maxCapacity } onChange = {(v) => setNewPsu({ ...newPsu, maxCapacity: parseFloat(v) })} />
+                                </div>
+                                < div className = "sm:col-span-4" >
+                                    <InputGroup label="Prąd własny [A] (np. 0.05)" value = { newPsu.selfConsumption } onChange = {(v) => setNewPsu({ ...newPsu, selfConsumption: parseFloat(v) })} step = "0.001" />
+                                        </div>
+                                        < div className = "sm:col-span-1 flex gap-2" >
+                                            { editingId && (
+                                                <button onClick={ handleCancelEdit } className = "w-full h-[38px] bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors" title = "Anuluj" >
+                                                    <X size={ 18 } className = "mx-auto" />
+                                                        </button>
+                            )}
+<button onClick={ handleSavePsu } className = {`w-full h-[38px] text-white rounded-lg text-sm font-medium transition-colors ${editingId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-slate-800 dark:bg-blue-600 hover:bg-slate-700 dark:hover:bg-blue-700'}`}>
+    { editingId? "Zapisz": "Dodaj" }
+    </button>
+    </div>
+    </div>
+    </div>
+
+    < div className = "flex justify-between items-center mb-3" >
+        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300" > Lista dostępnych urządzeń({ powerSupplies.length }) </h4>
+            < div className = "flex gap-3" >
+                <div className="relative" >
+                    <input 
+                                type="text"
+placeholder = "Szukaj..."
+value = { filterText }
+onChange = {(e) => setFilterText(e.target.value)}
+className = "pl-8 pr-3 py-1 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 focus:ring-1 focus:ring-blue-500"
+    />
+    <Search size={ 14 } className = "absolute left-2.5 top-2 text-slate-400" />
+        </div>
+        < button onClick = { handleResetPsuDb } className = "text-xs text-slate-500 hover:text-red-500 flex items-center gap-1" >
+            <RotateCcw size={ 12 }/> Przywróć domyślne
+                </button>
+                </div>
+                </div>
+
+                < div className = "border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden max-h-[400px] overflow-y-auto" >
+                    <table className="w-full text-sm text-left" >
+                        <thead className="bg-slate-100 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400 sticky top-0" >
+                            <tr>
+                            <th className="px-4 py-2 font-medium" > Producent </th>
+                                < th className = "px-4 py-2 font-medium" > Model </th>
+                                    < th className = "px-4 py-2 font-medium text-right" > Max A </th>
+                                        < th className = "px-4 py-2 font-medium text-right" > Max Ah </th>
+                                            < th className = "px-4 py-2 font-medium text-right" > Własny </th>
+                                                < th className = "px-4 py-2 text-center w-24" > Akcje </th>
+                                                    </tr>
+                                                    </thead>
+                                                    < tbody className = "divide-y divide-slate-100 dark:divide-slate-700" >
+                                                    {
+                                                        filteredPsusInModal.map(psu => (
+                                                            <tr key= { psu.id } className = {`hover:bg-slate-50 dark:hover:bg-slate-700/50 ${editingId === psu.id ? 'bg-blue-50 dark:bg-blue-900/20' : 'bg-white dark:bg-slate-800'}`} >
+                                                        <td className="px-4 py-2 font-medium text-slate-700 dark:text-slate-200" > { psu.manufacturer } </td>
+                                                            < td className = "px-4 py-2 text-slate-600 dark:text-slate-300" > { psu.model } </td>
+                                                                < td className = "px-4 py-2 text-right" > { psu.maxCurrent } </td>
+                                                                    < td className = "px-4 py-2 text-right" > { psu.maxCapacity } </td>
+                                                                        < td className = "px-4 py-2 text-right text-slate-500" > { psu.selfConsumption } </td>
+                                                                            < td className = "px-4 py-2 text-center" >
+                                                                                <div className="flex justify-center gap-1" >
+                                                                                    <button onClick={ () => handleEditClick(psu) } className = "p-1 text-blue-600 hover:bg-blue-100 rounded transition-colors" title = "Edytuj" >
+                                                                                        <Edit2 size={ 16 } />
+                                                                                            </button>
+                                                                                            < button onClick = {() => handleDeletePsu(psu.id)} className = "p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors" title = "Usuń" >
+                                                                                                <Trash2 size={ 16 } />
+                                                                                                    </button>
+                                                                                                    </div>
+                                                                                                    </td>
+                                                                                                    </tr>
+                            ))}
+{
+    filteredPsusInModal.length === 0 && (
+        <tr>
+        <td colSpan="6" className = "text-center py-8 text-slate-400" > Brak wyników wyszukiwania.</td>
+            </tr>
+                            )
+}
+</tbody>
+    </table>
+    </div>
+    </Modal>
+        )}
+
+{/* PRINT PREVIEW OVERLAY */ }
+{
+    showPrintPreview && (
+        <PrintTemplate 
+                data={ { devices, finalTotals: finalDisplayTotals, params, selectedPsu: activePsu, projectInfo } }
+    onClose = {() => setShowPrintPreview(false)
+} 
+            />
+        )}
+</div>
+    </div>
+  );
+}

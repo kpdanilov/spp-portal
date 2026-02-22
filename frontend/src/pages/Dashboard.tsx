@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { fetchProjects } from '../lib/api';
+import { type Project, fetchProjects } from '../lib/api';
 import { Zap, Clock } from 'lucide-react';
 
 export default function Dashboard() {
-    const [projects, setProjects] = useState([]);
+    const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -21,7 +21,7 @@ export default function Dashboard() {
 
     return (
         <div className="animate-fade-in">
-            <h1 style={{ marginBottom: '1rem' }}>Witaj w SSP-Portal</h1>
+            <h1 style={{ marginBottom: '1rem' }}>Witaj w SPP-Portal</h1>
             <p style={{ marginBottom: '2rem' }}>Oto Twoje ostatnie projekty i wyliczenia zapisane w chmurze lokalnej.</p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
